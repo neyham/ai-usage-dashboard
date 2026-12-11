@@ -7,7 +7,7 @@ const AUTH_STATUS =
   /AUTH|LOGIN|REFRESH|KEY MISSING|NOT CONFIG|CREDENTIAL|SESSION EXPIRED|ACCESS UNAVAILABLE|TEAM USAGE UNAVAILABLE/i;
 const OVER_STATUS = /INSUFFICIENT|DEPLETED|EXHAUSTED/i;
 
-const artIp = import.meta.glob("./assets/mascots-ip/*.png", {
+const artIp = import.meta.glob("./assets/mascots-ip/*.webp", {
   eager: true,
   import: "default",
 }) as Record<string, string>;
@@ -49,7 +49,7 @@ export function peakPercent(percents: Array<number | undefined>): number | null 
 }
 
 /** Corner-emerging poses for the wide (bar) cards; same file names. */
-const artCorner = import.meta.glob("./assets/mascots-ip-corner/*.png", {
+const artCorner = import.meta.glob("./assets/mascots-ip-corner/*.webp", {
   eager: true,
   import: "default",
 }) as Record<string, string>;
@@ -57,7 +57,7 @@ const artCorner = import.meta.glob("./assets/mascots-ip-corner/*.png", {
 /** Corner art for the wide cards, when it exists for this mood. */
 export function cornerMascotSrc(kind: ProviderKind, mood: MascotMood): string | undefined {
   const art = kind === "cursor" ? "grok" : kind;
-  return artCorner[`./assets/mascots-ip-corner/${art}-${mood}.png`];
+  return artCorner[`./assets/mascots-ip-corner/${art}-${mood}.webp`];
 }
 
 export function mascotSrc(
@@ -70,7 +70,7 @@ export function mascotSrc(
   }
   // Cursor is part of X: an unswitched Cursor card wears the X (Grok) mascot.
   const art = kind === "cursor" ? "grok" : kind;
-  return artIp[`./assets/mascots-ip/${art}-${mood}.png`] ?? "";
+  return artIp[`./assets/mascots-ip/${art}-${mood}.webp`] ?? "";
 }
 
 export function moodColorVar(mood: MascotMood): "--accent" | "--warn" | "--danger" {

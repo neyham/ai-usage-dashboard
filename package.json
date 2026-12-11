@@ -1,7 +1,7 @@
 {
   "name": "ai-usage-dashboard",
   "private": true,
-  "version": "0.9.7",
+  "version": "0.10.0",
   "license": "MIT",
   "description": "Local, cross-platform quota cockpit for Claude Code, Codex, Grok Build, Cursor, Antigravity, OpenCode Go, and DeepSeek API balance",
   "type": "module",
@@ -19,7 +19,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "npm run build && npm run test:ui",
+    "test": "npm run build && npm run test:unit && npm run test:ui",
+    "test:unit": "node scripts/time-pace-test.mjs",
     "test:ui": "node scripts/viewport-check.mjs",
     "test:rust": "cargo test --locked --all-targets --manifest-path src-tauri/Cargo.toml",
     "preview": "vite preview",

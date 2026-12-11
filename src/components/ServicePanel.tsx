@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import type {
+  AntigravityQuotaGroup,
   AntigravityService,
   ClaudeService,
   CodexService,
@@ -18,10 +19,11 @@ import type {
 import type { GridSlot, PlanSize } from "../planLayout";
 import { IP_THEME, ipVars, type ArtSkin } from "../ipTheme";
 import { cornerMascotSrc, mascotMood, mascotSrc, peakPercent } from "../mascot";
+import { formatPrepaidUsd } from "../timePace";
 import { RingGauge, type RingWindow } from "./RingGauge";
 import { StatusChip } from "./StatusChip";
 import { CornerBrackets } from "./CornerBrackets";
-import { UsageBars } from "./UsageBars";
+import { pickHeadlineWindow, UsageBars } from "./UsageBars";
 
 type Kind = "codex" | "claude" | "deepseek" | "grok" | "cursor" | "antigravity" | "opencodego";
 
@@ -67,8 +69,7 @@ type AnyService = (
   weeklyResetLocal?: string;
   claudeFiveHourResetLocal?: string;
   claudeSevenDayResetLocal?: string;
-  argonSevenDayPercent?: number;
-  argonSevenDayResetLocal?: string;
+  extraGroups?: AntigravityQuotaGroup[];
 };
 
 type GaugeWindow = RingWindow & {
@@ -217,18 +218,25 @@ function windowsFor(kind: Kind, service: AnyService): {
     const claudeFive = windowOf("5H", service.claudeFiveHourPercent, service.claudeFiveHourResetLocal);
     const geminiSeven = windowOf("7D", service.sevenDayPercent, service.sevenDayResetLocal);
     const geminiFive = windowOf("5H", service.fiveHourPercent, service.fiveHourResetLocal);
-    const argonSeven = windowOf("7D", service.argonSevenDayPercent, service.argonSevenDayResetLocal);
-    if (claudeSeven || claudeFive || argonSeven) {
-      // Quota groups: Gemini, Claude and GPT models, and (paid Pro) Argon.
+    const extraGroups = (service.extraGroups ?? [])
+      .filter((grp) => grp.sevenDayPercent != null || grp.fiveHourPercent != null)
+      .slice(0, 2);
+    if (claudeSeven || claudeFive || extraGroups.length > 0) {
+      // Quota groups: Gemini, Claude/GPT, and up to two dynamic model-specific pools.
       const tag = (group: string, wins: (GaugeWindow | undefined)[]): GaugeWindow[] =>
         wins.filter((win): win is GaugeWindow => Boolean(win)).map((win) => ({ ...win, group }));
       const lanes = [
         ...tag("GEMINI", [geminiSeven, geminiFive]),
         ...tag("CLAUDE · GPT", [claudeSeven, claudeFive]),
-        ...tag("ARGON", [argonSeven]),
+        ...extraGroups.flatMap((grp) =>
+          tag(grp.label, [
+            windowOf("7D", grp.sevenDayPercent, grp.sevenDayResetLocal),
+            windowOf("5H", grp.fiveHourPercent, grp.fiveHourResetLocal),
+          ]),
+        ),
       ];
-      // The ring draws Gemini (7D outside, 5H inside), whose 7D is the
-      // readout; without Gemini it falls back to the next group listed.
+      // The ring draws the primary group (Gemini when present, otherwise the
+      // next available group such as Claude/GPT).
       const ringGroup = lanes[0]?.group;
       const ringed = lanes.filter((win) => win.group === ringGroup);
       const [outer, inner] = ringed.length > 0 ? ringed : lanes;
@@ -338,22 +346,35 @@ export function ServicePanel({
 }) {
   const { wide, ipLayout, panelRef } = useIpMeter(artSkin, slot);
   const titleId = `panel-${kind}-title`;
-  const percents = [
-    service.fiveHourPercent,
-    service.sevenDayPercent,
-    service.extraUsagePercent,
-    service.usagePercent,
-    service.monthlyPercent,
-    service.includedPercent,
-    service.apiPercent,
-    service.onDemandPercent,
-    service.grokBotPercent,
-    service.claudeFiveHourPercent,
-    service.claudeSevenDayPercent,
-    service.argonSevenDayPercent,
-    service.rollingPercent,
-    service.weeklyPercent,
-  ];
+  const extraGroupPercents = (service.extraGroups ?? []).flatMap((grp) => [
+    grp.fiveHourPercent,
+    grp.sevenDayPercent,
+  ]);
+  const antigravityHasGemini =
+    kind === "antigravity" &&
+    (service.sevenDayPercent != null || service.fiveHourPercent != null);
+  // On Antigravity, Gemini is the primary quota: keep the mascot mood and
+  // headline focused on Gemini whenever Gemini windows are present, treating
+  // Claude/GPT and extra groups as secondary rows below.
+  const percents = antigravityHasGemini
+    ? [service.fiveHourPercent, service.sevenDayPercent]
+    : [
+        service.fiveHourPercent,
+        service.sevenDayPercent,
+        service.extraUsagePercent,
+        service.usagePercent,
+        service.monthlyPercent,
+        service.includedPercent,
+        service.apiPercent,
+        service.onDemandPercent,
+        service.grokBotPercent,
+        service.claudeFiveHourPercent,
+        service.claudeSevenDayPercent,
+        ...extraGroupPercents,
+        service.rollingPercent,
+        service.weeklyPercent,
+      ];
+  const prepaid = kind === "grok" ? formatPrepaidUsd(service.prepaidBalanceCents) : undefined;
   const mood = mascotMood(service.status, percents);
   const peak = peakPercent(percents);
   const portrait = artSkin === "ip" ? mascotSrc(kind, mood, artSkin) : "";
@@ -367,8 +388,8 @@ export function ServicePanel({
   // Four or more grouped chips (Antigravity) put a short reset on the chip's
   // own line so the legend still fits two rows.
   const compactLegend = legend.length >= 4 && legend.some((win) => win.group);
-  const sevenDay = (bars ?? legend).find((win) => win.label === "7D" && !win.unknown);
-  const headline = sevenDay?.percent ?? peak;
+  const headlineWindow = pickHeadlineWindow(bars ?? legend, "7D");
+  const headline = headlineWindow?.percent ?? peak;
   const meter: "ring" | "bar" = artSkin !== "ip" || wide ? "bar" : "ring";
   const resetCredits = service.resetCreditsAvailable;
   const ringOuter = outer?.unknown ? undefined : outer;
@@ -475,24 +496,30 @@ export function ServicePanel({
         {artSkin === "ip" && (
           <div className="gauge-slot">
             {meter === "bar" ? (
-              <div
-                className="ip-portrait"
-                data-mood={mood}
-                data-corner-art={cornerPortrait ? "true" : undefined}
-                role="img"
-                aria-label={ariaLabel}
-              >
-                {(cornerPortrait ?? portrait) && (
-                  <img
-                    className="panel-mascot"
-                    src={cornerPortrait ?? portrait}
-                    alt=""
-                    data-mascot={mood}
-                    data-pack={artSkin}
-                    draggable={false}
-                  />
-                )}
-              </div>
+              (() => {
+                const useCorner = ipLayout === "split" && Boolean(cornerPortrait);
+                const barMascot = useCorner ? cornerPortrait : portrait;
+                return (
+                  <div
+                    className="ip-portrait"
+                    data-mood={mood}
+                    data-corner-art={useCorner ? "true" : undefined}
+                    role="img"
+                    aria-label={ariaLabel}
+                  >
+                    {barMascot && (
+                      <img
+                        className="panel-mascot"
+                        src={barMascot}
+                        alt=""
+                        data-mascot={mood}
+                        data-pack={artSkin}
+                        draggable={false}
+                      />
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <RingGauge
                 outer={kind === "deepseek" ? undefined : ringOuter}
@@ -502,6 +529,7 @@ export function ServicePanel({
                 mood={mood}
                 ariaLabel={ariaLabel}
                 artSkin={artSkin}
+                decorative={kind === "deepseek"}
               >
                 {portrait && (
                   <>
@@ -526,6 +554,7 @@ export function ServicePanel({
             windows={kind === "deepseek" ? [] : (bars ?? legend)}
             featuredLabel="7D"
             mood={mood}
+            prepaid={prepaid}
             ariaLabel={ariaLabel}
             balance={
               kind === "deepseek"
@@ -541,24 +570,46 @@ export function ServicePanel({
               {artSkin === "ip" ? "BALANCE" : "CURRENT BALANCE"}
             </span>
           ) : hasUsage ? (
-            legend.map((win) => (
-              <span key={`${win.group ?? ""}:${win.label}`} className="gauge-legend-item" data-window={win.label}>
-                {artSkin === "ip" ? (
-                  <>
-                    <span className="legend-main">
-                      {win.group ? `${win.group} ` : ""}
-                      {win.label} {shownPercent(win)}
-                      {compactLegend && shortReset(win) ? (
-                        <span className="legend-reset-inline"> {shortReset(win)}</span>
-                      ) : null}
-                    </span>
-                    {win.reset && !compactLegend ? <span className="legend-reset">{win.reset}</span> : null}
-                  </>
-                ) : (
-                  legendText(win)
-                )}
-              </span>
-            ))
+            <>
+              {legend.map((win) => {
+                const ringRole =
+                  ringOuter && ringInner
+                    ? win === ringOuter
+                      ? "outer"
+                      : win === ringInner
+                        ? "inner"
+                        : undefined
+                    : undefined;
+                return (
+                  <span
+                    key={`${win.group ?? ""}:${win.label}`}
+                    className="gauge-legend-item"
+                    data-window={win.label}
+                    data-ring={ringRole}
+                  >
+                    {artSkin === "ip" ? (
+                      <>
+                        <span className="legend-main">
+                          {win.group ? `${win.group} ` : ""}
+                          {win.label} {shownPercent(win)}
+                          {compactLegend && shortReset(win) ? (
+                            <span className="legend-reset-inline"> {shortReset(win)}</span>
+                          ) : null}
+                        </span>
+                        {win.reset && !compactLegend ? <span className="legend-reset">{win.reset}</span> : null}
+                      </>
+                    ) : (
+                      legendText(win)
+                    )}
+                  </span>
+                );
+              })}
+              {prepaid && (
+                <span className="gauge-legend-item gauge-legend-prepaid" data-window="PREPAID">
+                  <span className="legend-main">PREPAID {prepaid}</span>
+                </span>
+              )}
+            </>
           ) : (
             <span className="usage-unavailable">USAGE DATA UNAVAILABLE</span>
           )}

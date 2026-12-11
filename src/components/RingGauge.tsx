@@ -52,6 +52,7 @@ function RingArc({
   segments,
   ready,
   showCap,
+  layer = "outer",
 }: {
   radius: number;
   trackWidth: number;
@@ -60,6 +61,7 @@ function RingArc({
   segments?: RingWindow["segments"];
   ready: boolean;
   showCap: boolean;
+  layer?: "outer" | "inner";
 }) {
   const circ = circumference(radius);
   const arc = circ * ARC_FRACTION;
@@ -80,7 +82,7 @@ function RingArc({
   const end = polar(radius, 225 - 2.7 * clampPercent(percent));
   const tone = toneOf(percent);
   return (
-    <g className={`gauge-arc gauge-arc-${tone}`}>
+    <g className={`gauge-arc gauge-arc-${tone} gauge-arc-${layer}`}>
       <circle
         className="gauge-track"
         cx={CX}
@@ -141,6 +143,7 @@ export function RingGauge({
   children,
   ariaLabel,
   artSkin = "ip",
+  decorative = false,
 }: {
   outer?: RingWindow;
   inner?: RingWindow;
@@ -151,6 +154,8 @@ export function RingGauge({
   children?: ReactNode;
   ariaLabel: string;
   artSkin?: ArtSkin;
+  /** Balance-only cards use a clean decorative halo instead of a 0% track. */
+  decorative?: boolean;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [diameter, setDiameter] = useState(200);
@@ -227,7 +232,33 @@ export function RingGauge({
             segments={shownOuter.segments}
             ready={ready}
             showCap={!ip}
+            layer="outer"
           />
+        ) : decorative ? (
+          <g className="gauge-balance-ring">
+            <circle
+              className="gauge-track gauge-track-balance-outer"
+              cx={CX}
+              cy={CY}
+              r={outerR}
+              fill="none"
+              strokeWidth={compact ? 8 : 10}
+              strokeLinecap="round"
+              strokeDasharray={`${circumference(outerR) * ARC_FRACTION} ${circumference(outerR)}`}
+              transform={`rotate(${START_ROTATE} ${CX} ${CY})`}
+            />
+            <circle
+              className="gauge-fill gauge-fill-balance"
+              cx={CX}
+              cy={CY}
+              r={outerR}
+              fill="none"
+              strokeWidth={compact ? 4 : 5}
+              strokeLinecap="round"
+              strokeDasharray={`${circumference(outerR) * ARC_FRACTION} ${circumference(outerR)}`}
+              transform={`rotate(${START_ROTATE} ${CX} ${CY})`}
+            />
+          </g>
         ) : (
           <circle
             className="gauge-track gauge-track-empty"
@@ -249,6 +280,7 @@ export function RingGauge({
             percent={shownInner.percent}
             ready={ready}
             showCap={!ip}
+            layer="inner"
           />
         )}
       </svg>

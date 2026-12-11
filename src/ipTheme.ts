@@ -18,7 +18,7 @@ export const IP_THEME: Record<ProviderKind, IpTheme> = {
     ipA: "#08332F",
     ipB: "#5CFFD0",
     ringOk: "#5CFFD0",
-    onField: "#121212",
+    onField: "#FFF8F0",
     emerge: "left",
   },
   claude: {
@@ -58,8 +58,8 @@ export const IP_THEME: Record<ProviderKind, IpTheme> = {
     ipA: "#E7FFF6",
     ipB: "#1A2C86",
     ringOk: "#E7FFF6",
-    onField: "#121212",
-    emerge: "right",
+    onField: "#FFF8F0",
+    emerge: "left",
   },
   opencodego: {
     field: "#ECE6D8",

@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/neyham/ai-usage-dashboard)](https://github.com/neyham/ai-usage-dashboard/releases/latest)
 [![CI](https://github.com/neyham/ai-usage-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/neyham/ai-usage-dashboard/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/neyham/ai-usage-dashboard)](LICENSE)
+[![License: MIT (code) / CC BY-NC-SA 4.0 (IP art)](https://img.shields.io/badge/license-MIT%20%2B%20CC%20BY--NC--SA%204.0-blue)](THIRD_PARTY_NOTICES.md)
 
 [简体中文](docs/README.zh-CN.md)
 
@@ -63,10 +63,10 @@ or macOS Gatekeeper may require manual confirmation.
 | --- | --- |
 | Claude Code | Available usage windows, reset times, extra usage, subscription tier, cooldown, and cache state |
 | Codex | Usage windows, reset times, plan, banked resets, and earliest expiry |
-| X Subscription | One weekly pool shared by Grok and Cursor, split by product (Chat, Bot, Build, Cursor), with reset time. Shown instead of separate Grok and Cursor cards when either is enabled on a switched seat |
-| Grok Build | Combined credit usage for the server-reported period, reset time, plan, optional monthly allowance, and banked usage-limit resets when available |
-| Cursor | Included, Auto, named-model API usage, Grok Bot quota, plan, and billing-cycle reset |
-| Antigravity | Gemini and Claude/GPT 5-hour and 7-day quotas, reset times, and Google AI plan |
+| X Subscription | One weekly pool shared by Grok and Grok Build (formerly Cursor), split by product (Chat, Bot, Build, legacy Cursor), plus prepaid Additional Usage balance and reset time. Shown as one X card when enabled on a switched seat |
+| Grok Build | Combined credit usage for the server-reported period, reset time, plan, optional monthly allowance, prepaid credit balance, and banked usage-limit resets when available |
+| Cursor (Legacy) | Fallback for unswitched legacy Cursor plans: Included, Auto, named-model API usage, Grok Bot quota, plan, and billing-cycle reset |
+| Antigravity | Gemini (Gemini 4 Neon / Carbon / Hydrogen), Claude/GPT, and any additional server-reported quota groups (5-hour and 7-day windows), reset times, and Google AI plan |
 | OpenCode Go | 5-hour, weekly, and monthly subscription usage with reset times (Go and Go Plus) |
 | DeepSeek | API balance and insufficient-balance state |
 
@@ -75,7 +75,7 @@ or macOS Gatekeeper may require manual confirmation.
 - Grok and Cursor share one **X** toggle in Display Settings. A switched X
   Subscription seat shows one X card; an unswitched seat keeps separate Grok
   and Cursor cards and hides whichever side has no local login.
-- Choose any zero-to-seven card layout. Two panels sit side by side;
+- Choose any zero-to-seven card layout. Two panels stack as full-width banners;
   three use a T (full-width top card, two below); four panels use a 2×2
   of landscape cards. Five panels fill the board; a single top-tier plan
   (SuperGrok Heavy, Cursor Ultra/Enterprise, or Google AI Ultra) occupies
@@ -93,7 +93,7 @@ or macOS Gatekeeper may require manual confirmation.
 
 ## Compatibility and limitations
 
-Version `0.9.7` is the current multi-platform release: Windows (WinGet + NSIS),
+Version `0.10.0` is the current multi-platform release: Windows (WinGet + NSIS),
 Linux (`.deb` / AppImage), and macOS (`.dmg`). Screensaver and scheduled-idle
 helpers remain Windows-only. Published installers are not code-signed. Community
 WinGet indexes can lag a new GitHub release until the version manifest is
@@ -127,8 +127,8 @@ reporting a vulnerability or suspected credential exposure.
 
 ## Additional installation notes
 
-Pin a version with `VERSION=0.9.7` before the install script, for example
-`VERSION=0.9.7 sh install-linux.sh`.
+Pin a version with `VERSION=0.10.0` before the install script, for example
+`VERSION=0.10.0 sh install-linux.sh`.
 
 ### Windows (WinGet and direct installer)
 
@@ -417,9 +417,6 @@ Renewal uses a fresh session with built-in tools and user hooks disabled only
 for that process. User connection settings remain available and saved settings
 are unchanged. Claude Code's managed policy still applies.
 
-This fetcher currently reads credential files, not macOS Keychain. A Claude
-login stored only in Keychain is not supported by this path.
-
 `claudeCodeRefreshEnabled` and `claudeCodeRefreshMaxBudgetUsd` remain in the
 config file so older installs still load. They no longer enable a billed prompt
 or turn this renewal off.
@@ -650,6 +647,9 @@ install-screensaver.ps1      Experimental .scr install and safe restoration
 
 ## License
 
-AI Usage Dashboard is licensed under the [MIT License](LICENSE). Embedded font
-software keeps its separate OFL-1.1 terms; see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+AI Usage Dashboard source code is licensed under the [MIT License](LICENSE).
+Embedded font software keeps its separate OFL-1.1 terms, and the optional IP
+character artwork under `src/assets/mascots-ip/` and
+`src/assets/mascots-ip-corner/` is licensed as non-commercial fan-derivative
+artwork under CC BY-NC-SA 4.0 (the Classic EVA skin uses no character artwork);
+see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

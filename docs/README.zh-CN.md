@@ -24,10 +24,10 @@
 | --- | --- |
 | Claude Code | 可用额度窗口、重置时间、extra usage、订阅档位、cooldown 和缓存状态 |
 | Codex | 额度窗口、重置时间、套餐、banked resets 及最早到期时间 |
-| Grok Build | 合并后的 credit 用量（响应里有该字段时）、重置时间、套餐、可选月度 allowance，以及可用的 banked usage-limit reset |
-| Cursor | Included、Auto、named-model API 用量、Grok Bot 配额、套餐和账期重置时间。Bot 查不到时不影响 Included / Auto / API |
-| Antigravity | Gemini 与 Claude/GPT 两组 5 小时和 7 天额度、重置时间、Google AI 套餐 |
-| X Subscription | Grok 与 Cursor 共用的每周额度池，按产品（Chat、Bot、Build、Cursor）分段显示，带重置时间。已切换的账号合并为一张 X 卡 |
+| Grok Build | 合并后的 credit 用量（响应里有该字段时）、重置时间、套餐、可选月度 allowance、预付余额（Prepaid Balance），以及可用的 banked usage-limit reset |
+| Cursor（旧版兼容） | 未切换旧套餐的兜底：Included、Auto、named-model API 用量、Grok Bot 配额、套餐和账期重置时间。Bot 查不到时不影响 Included / Auto / API |
+| Antigravity | Gemini（Gemini 4 Neon / Carbon / Hydrogen）、Claude/GPT 以及服务端返回的其余配额组（5 小时和 7 天窗口）、重置时间、Google AI 套餐 |
+| X Subscription | Grok 与 Grok Build（原 Cursor）共用的每周额度池，按产品（Chat、Bot、Build、旧 Cursor）分段显示，附带预付余额（Prepaid）与重置时间。已切换的账号合并为一张 X 卡 |
 | OpenCode Go | 5 小时、每周、每月三档订阅额度及重置时间（Go 与 Go Plus） |
 | DeepSeek | API 余额和余额不足状态 |
 
@@ -40,7 +40,7 @@
   返回的百分比。Go 与 Go Plus 按模型分别设限额，因此不会用本地花费去估算额度，
   也无法区分这两个套餐。和 Grok、Cursor、Antigravity 一样，OpenCode Go 默认关闭，
   需要在显示设置里手动开启。
-- 可以自由选择 0–7 张卡。两个面板左右并排；三个面板是 T 字（上通栏 +
+- 可以自由选择 0–7 张卡。两个面板上下通栏叠放；三个面板是 T 字（上通栏 +
   下两张）；四个面板是 2×2 横向卡。五个面板会铺满；若只有一个顶级套餐
   （SuperGrok Heavy、Cursor Ultra/Enterprise 或 Google AI Ultra），它会占
   左半通高；两个顶级套餐则平分上排。六张卡是 3×2，七张卡是上四下三。
@@ -116,13 +116,15 @@ Windows 安装包目前会添加 **AI Usage Dashboard (Judge Demo)** 开始菜�
 
 ## 兼容性与限制
 
-- 当前版本为 `v0.9.7`：Windows、Linux、macOS。WinGet 社区源在新 GitHub
+- 当前版本为 `v0.10.0`：Windows、Linux、macOS。WinGet 社区源在新 GitHub
   Release 之后可能短暂滞后。
 - 屏保和闲置启动工具仅支持 Windows。
 - 项目使用 provider CLI 的 credential 格式和用量 endpoint，其中一部分不是公开
   API，未来可能变化。
 - DeepSeek 面板显示 API balance，不是聊天产品的 token usage。
 - 本项目与 Anthropic、OpenAI、xAI、Cursor、Antigravity、OpenCode、DeepSeek 没有隶属、背书或官方合作关系。
+
+- 源代码采用 **MIT** 协议；可选 IP 皮肤中的二次元角色立绘为基于 **ZipZipPipe** 社区「AI 娘」及上游原作者（含 DeepSeek 鲸鱼娘初设「上善无形」）的非商用二创改编，衍生立绘文件本身亦遵循 **CC BY-NC-SA 4.0** 协议（详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。如需纯 MIT 商用构建，请使用无立绘的经典 EVA 皮肤并在打包前替换或移除 `src/assets/mascots-ip*` 素材。
 
 源代码构建、provider 配置、刷新与缓存行为等完整技术说明请继续阅读
 [英文 README](../README.md)。

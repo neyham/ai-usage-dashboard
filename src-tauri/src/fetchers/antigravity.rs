@@ -12,7 +12,7 @@
 
 use super::{require_success, send, send_with_one_retry, FetchError, MSG_LOGIN_REQUIRED};
 use crate::config::Config;
-use crate::models::AntigravityService;
+use crate::models::{AntigravityQuotaGroup, AntigravityService};
 use crate::util::{clamp_percent, local_label, parse_datetime_str};
 #[cfg(not(windows))]
 use anyhow::anyhow;
@@ -20,15 +20,13 @@ use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use reqwest::{Client, RequestBuilder};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration as StdDuration;
-#[cfg(not(windows))]
-use std::time::Instant;
+use std::time::{Duration as StdDuration, Instant};
 
 // The unprefixed cloudcode-pa host returns dummy Gemini remainingFraction
 // values (often 1.0 / ~2% used). Antigravity / CodexBar / agy use the daily-
@@ -38,9 +36,14 @@ const QUOTA_URL: &str =
 const ASSIST_URL: &str = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
 /// The quota summary returns only the groups the calling client version knows:
 /// a bare `antigravity` agent gets just Claude and GPT (since 2026-10-16),
-/// `antigravity/cli/1.2` adds Gemini, and `antigravity/cli/1.3.6` (the agy
-/// release that shipped it) adds the Gemini 4 Argon group.
-const QUOTA_CLIENT_VERSION: &str = "1.3.6";
+/// while recent `antigravity/cli/<version>` requests the current Gemini 4
+/// lineup and any active model-specific groups. The installed `agy --version`
+/// is sent when newer than this floor.
+const AGY_CLI_VERSION_FLOOR: [u64; 3] = [1, 5, 28];
+const AGY_VERSION_TIMEOUT: StdDuration = StdDuration::from_secs(3);
+const AGY_VERSION_TTL: StdDuration = StdDuration::from_secs(6 * 60 * 60);
+const AGY_VERSION_RETRY: StdDuration = StdDuration::from_secs(10 * 60);
+const MAX_AGY_VERSION_BYTES: usize = 512;
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const LOGIN_REQUIRED: &str = MSG_LOGIN_REQUIRED;
 const SESSION_EXPIRED: &str = "SESSION EXPIRED";
@@ -176,12 +179,116 @@ async fn service_from_quota_and_plan(
     Ok(service)
 }
 
+static AGY_VERSION_CACHE: Mutex<Option<(Instant, StdDuration, String)>> = Mutex::new(None);
+
 fn quota_user_agent() -> String {
+    let version = cached_agy_cli_version();
     format!(
-        "ai-usage-dashboard/{} antigravity/cli/{QUOTA_CLIENT_VERSION}",
+        "ai-usage-dashboard/{} antigravity/cli/{version}",
         env!("CARGO_PKG_VERSION")
     )
 }
+
+fn cached_agy_cli_version() -> String {
+    let mut cache = AGY_VERSION_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((captured_at, ttl, cached)) = cache.as_ref() {
+        if captured_at.elapsed() < *ttl {
+            return cached.clone();
+        }
+    }
+    let installed = probe_installed_agy_version();
+    let version = agy_version_to_send(installed);
+    let ttl = if installed.is_some() {
+        AGY_VERSION_TTL
+    } else {
+        AGY_VERSION_RETRY
+    };
+    *cache = Some((Instant::now(), ttl, version.clone()));
+    version
+}
+
+fn agy_version_to_send(installed: Option<[u64; 3]>) -> String {
+    let [major, minor, patch] = installed.map_or(AGY_CLI_VERSION_FLOOR, |version| {
+        version.max(AGY_CLI_VERSION_FLOOR)
+    });
+    format!("{major}.{minor}.{patch}")
+}
+
+fn parse_agy_version(text: &str) -> Option<[u64; 3]> {
+    for token in text.split_whitespace() {
+        let trimmed = token.trim_start_matches('v');
+        let mut parts = trimmed.split('.');
+        let (Some(a), Some(b), Some(c)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let c_num = c.split(|ch: char| !ch.is_ascii_digit()).next()?;
+        if let (Ok(major), Ok(minor), Ok(patch)) = (a.parse(), b.parse(), c_num.parse()) {
+            return Some([major, minor, patch]);
+        }
+    }
+    None
+}
+
+fn probe_installed_agy_version() -> Option<[u64; 3]> {
+    let bin = which_command("agy").or_else(|| {
+        dirs::home_dir()
+            .map(|home| {
+                home.join(".local")
+                    .join("bin")
+                    .join(if cfg!(windows) { "agy.exe" } else { "agy" })
+            })
+            .filter(|path| path.is_file())
+    })?;
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    hide_command_window(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
+    let deadline = Instant::now() + AGY_VERSION_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                let mut buf = Vec::new();
+                if let Some(stdout) = child.stdout.take() {
+                    let _ = stdout
+                        .take(MAX_AGY_VERSION_BYTES as u64)
+                        .read_to_end(&mut buf);
+                }
+                return parse_agy_version(&String::from_utf8_lossy(&buf));
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(StdDuration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn hide_command_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_command_window(_command: &mut Command) {}
 
 fn quota_request(client: &Client, token: &str) -> RequestBuilder {
     client
@@ -223,58 +330,87 @@ pub(crate) fn parse_usage(body: &str) -> anyhow::Result<AntigravityService> {
         .and_then(Value::as_array)
         .context("Antigravity quota summary missing groups")?;
 
-    let gemini = groups.iter().find(|group| {
-        !group_is_argon(group)
-            && (group_is_gemini(group.get("displayName").and_then(Value::as_str))
-                || group
-                    .get("buckets")
-                    .and_then(Value::as_array)
-                    .is_some_and(|buckets| buckets.iter().any(bucket_is_gemini)))
-    });
-    // Either group may be missing: since 2026-10-16 some accounts get only the
-    // Claude and GPT group from the summary. Fail only when neither has a window.
-    let buckets = gemini
-        .and_then(|group| group.get("buckets"))
-        .and_then(Value::as_array);
-    let five_hour = buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "5h")));
-    let weekly =
-        buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "weekly")));
-    // Claude (and GPT) models share a second quota group.
-    let claude_buckets = groups
-        .iter()
-        .find(|group| {
-            group
-                .get("displayName")
-                .and_then(Value::as_str)
-                .is_some_and(|name| name.to_ascii_lowercase().contains("claude"))
+    let gemini_index = groups.iter().position(group_is_primary_gemini).or_else(|| {
+        groups.iter().position(|group| {
+            !group_is_claude(group)
+                && (group_is_gemini(group.get("displayName").and_then(Value::as_str))
+                    || group
+                        .get("buckets")
+                        .and_then(Value::as_array)
+                        .is_some_and(|buckets| buckets.iter().any(bucket_is_gemini)))
         })
-        .and_then(|group| group.get("buckets"))
-        .and_then(Value::as_array);
-    let claude_five_hour =
-        claude_buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "5h")));
-    let claude_weekly =
-        claude_buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "weekly")));
-    // Paid Pro plans get a separate weekly Gemini 4 Argon quota.
-    let argon_weekly = groups
+    });
+    let claude_index = groups
         .iter()
-        .find(|group| group_is_argon(group))
-        .and_then(|group| group.get("buckets"))
-        .and_then(Value::as_array)
-        .and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "weekly")));
-    let five_hour_percent = five_hour.and_then(used_percent);
-    let seven_day_percent = weekly.and_then(used_percent);
-    let claude_five_hour_percent = claude_five_hour.and_then(used_percent);
-    let claude_seven_day_percent = claude_weekly.and_then(used_percent);
-    let argon_seven_day_percent = argon_weekly.and_then(used_percent);
+        .enumerate()
+        .find(|(idx, group)| Some(*idx) != gemini_index && group_is_claude(group))
+        .map(|(idx, _)| idx);
+
+    let extract_windows = |group: &Value| {
+        let buckets = group.get("buckets").and_then(Value::as_array);
+        let five = buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "5h")));
+        let weekly =
+            buckets.and_then(|list| list.iter().find(|bucket| bucket_window(bucket, "weekly")));
+        (
+            five.and_then(used_percent),
+            weekly.and_then(used_percent),
+            five.and_then(|bucket| bucket.get("resetTime"))
+                .and_then(local_label),
+            weekly
+                .and_then(|bucket| bucket.get("resetTime"))
+                .and_then(local_label),
+        )
+    };
+
+    let (five_hour_percent, seven_day_percent, five_hour_reset_local, seven_day_reset_local) =
+        gemini_index
+            .and_then(|idx| groups.get(idx))
+            .map(extract_windows)
+            .unwrap_or((None, None, None, None));
+
+    let (
+        claude_five_hour_percent,
+        claude_seven_day_percent,
+        claude_five_hour_reset_local,
+        claude_seven_day_reset_local,
+    ) = claude_index
+        .and_then(|idx| groups.get(idx))
+        .map(extract_windows)
+        .unwrap_or((None, None, None, None));
+
+    // Any remaining server-reported quota groups (such as model-specific pools
+    // like Gemini 4 Carbon / Neon / Orchestrator) are preserved dynamically so
+    // model lineup changes do not require backend schema churn.
+    let mut extra_groups = Vec::new();
+    for (idx, group) in groups.iter().enumerate() {
+        if Some(idx) == gemini_index || Some(idx) == claude_index {
+            continue;
+        }
+        let (five_pct, seven_pct, five_reset, seven_reset) = extract_windows(group);
+        if five_pct.is_none() && seven_pct.is_none() {
+            continue;
+        }
+        let Some(label) = extra_group_label(group) else {
+            continue;
+        };
+        extra_groups.push(AntigravityQuotaGroup {
+            label,
+            five_hour_percent: five_pct,
+            seven_day_percent: seven_pct,
+            five_hour_reset_local: five_reset,
+            seven_day_reset_local: seven_reset,
+        });
+    }
+
     if [
         five_hour_percent,
         seven_day_percent,
         claude_five_hour_percent,
         claude_seven_day_percent,
-        argon_seven_day_percent,
     ]
     .iter()
     .all(Option::is_none)
+        && extra_groups.is_empty()
     {
         bail!("Antigravity quota summary has no usable usage windows");
     }
@@ -286,24 +422,13 @@ pub(crate) fn parse_usage(body: &str) -> anyhow::Result<AntigravityService> {
         plan: parse_plan(body),
         five_hour_percent,
         seven_day_percent,
-        five_hour_reset_local: five_hour
-            .and_then(|bucket| bucket.get("resetTime"))
-            .and_then(local_label),
-        seven_day_reset_local: weekly
-            .and_then(|bucket| bucket.get("resetTime"))
-            .and_then(local_label),
+        five_hour_reset_local,
+        seven_day_reset_local,
         claude_five_hour_percent,
         claude_seven_day_percent,
-        claude_five_hour_reset_local: claude_five_hour
-            .and_then(|bucket| bucket.get("resetTime"))
-            .and_then(local_label),
-        claude_seven_day_reset_local: claude_weekly
-            .and_then(|bucket| bucket.get("resetTime"))
-            .and_then(local_label),
-        argon_seven_day_percent,
-        argon_seven_day_reset_local: argon_weekly
-            .and_then(|bucket| bucket.get("resetTime"))
-            .and_then(local_label),
+        claude_five_hour_reset_local,
+        claude_seven_day_reset_local,
+        extra_groups,
     })
 }
 
@@ -364,23 +489,98 @@ fn canonical_plan_label(value: &str) -> Option<&'static str> {
     }
 }
 
-fn group_is_argon(group: &Value) -> bool {
-    let named = group
+fn group_is_primary_gemini(group: &Value) -> bool {
+    let name = group
         .get("displayName")
         .and_then(Value::as_str)
-        .is_some_and(|name| name.to_ascii_lowercase().contains("argon"));
-    named
-        || group
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let generic_gemini_name = name == "gemini"
+        || name == "gemini models"
+        || name == "gemini pro"
+        || name == "gemini flash";
+    let has_generic_gemini_bucket =
+        group
             .get("buckets")
             .and_then(Value::as_array)
             .is_some_and(|buckets| {
                 buckets.iter().any(|bucket| {
-                    bucket
+                    let id = bucket
                         .get("bucketId")
                         .and_then(Value::as_str)
-                        .is_some_and(|id| id.to_ascii_lowercase().contains("argon"))
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
+                    id == "gemini-weekly" || id == "gemini-5h"
                 })
-            })
+            });
+    generic_gemini_name || has_generic_gemini_bucket
+}
+
+fn group_is_claude(group: &Value) -> bool {
+    group
+        .get("displayName")
+        .and_then(Value::as_str)
+        .is_some_and(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.contains("claude") || lower.contains("gpt")
+        })
+}
+
+fn extra_group_label(group: &Value) -> Option<String> {
+    let raw = group
+        .get("displayName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            group
+                .get("buckets")
+                .and_then(Value::as_array)
+                .and_then(|buckets| buckets.first())
+                .and_then(|bucket| bucket.get("bucketId"))
+                .and_then(Value::as_str)
+        })?;
+    let tokens: Vec<&str> = raw
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    // Strip leading "Gemini" / version numbers (e.g. "Gemini 4 Carbon" -> "CARBON").
+    let mut start = 0;
+    while start < tokens.len() {
+        let lower = tokens[start].to_ascii_lowercase();
+        if lower == "gemini" || lower.chars().all(|ch| ch.is_ascii_digit()) {
+            start += 1;
+        } else {
+            break;
+        }
+    }
+    let slice = if start < tokens.len() {
+        &tokens[start..]
+    } else {
+        &tokens[..]
+    };
+    let joined = slice
+        .iter()
+        .filter(|part| !part.eq_ignore_ascii_case("models") && !part.eq_ignore_ascii_case("model"))
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let label = if joined.is_empty() {
+        tokens.join(" ")
+    } else {
+        joined
+    };
+    let clean: String = label
+        .chars()
+        .take(16)
+        .collect::<String>()
+        .trim()
+        .to_ascii_uppercase();
+    (!clean.is_empty()).then_some(clean)
 }
 
 fn group_is_gemini(name: Option<&str>) -> bool {
@@ -447,14 +647,12 @@ fn needs_refresh(auth: &AntigravityAuth) -> bool {
 /// it runs, so without this every refresh cycle would scan the installed
 /// binary for the OAuth client and ask Google for a new token again.
 struct RememberedRefresh {
-    /// Identifies the login without keeping a second copy of the refresh token.
-    login: u64,
     client: OAuthClient,
     access_token: String,
     expires_at: DateTime<Utc>,
 }
 
-static REMEMBERED_REFRESH: Mutex<Option<RememberedRefresh>> = Mutex::new(None);
+static REMEMBERED_REFRESH: Mutex<Option<HashMap<u64, RememberedRefresh>>> = Mutex::new(None);
 
 fn login_fingerprint(refresh_token: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -464,14 +662,13 @@ fn login_fingerprint(refresh_token: &str) -> u64 {
 
 fn remembered_for(refresh_token: &str) -> Option<(OAuthClient, String, DateTime<Utc>)> {
     let guard = REMEMBERED_REFRESH.lock().ok()?;
-    let entry = guard.as_ref()?;
-    (entry.login == login_fingerprint(refresh_token)).then(|| {
-        (
-            entry.client.clone(),
-            entry.access_token.clone(),
-            entry.expires_at,
-        )
-    })
+    let map = guard.as_ref()?;
+    let entry = map.get(&login_fingerprint(refresh_token))?;
+    Some((
+        entry.client.clone(),
+        entry.access_token.clone(),
+        entry.expires_at,
+    ))
 }
 
 /// A still-valid access token from an earlier refresh of this same login.
@@ -494,13 +691,18 @@ fn remember_refresh(refresh_token: &str, client: &OAuthClient, auth: &Antigravit
     let Some(expires_at) = auth.expires_at else {
         return;
     };
+    let now_ts = Utc::now().timestamp();
     if let Ok(mut guard) = REMEMBERED_REFRESH.lock() {
-        *guard = Some(RememberedRefresh {
-            login: login_fingerprint(refresh_token),
-            client: client.clone(),
-            access_token: auth.access_token.clone(),
-            expires_at,
-        });
+        let map = guard.get_or_insert_with(HashMap::new);
+        map.retain(|_, entry| entry.expires_at.timestamp() > now_ts);
+        map.insert(
+            login_fingerprint(refresh_token),
+            RememberedRefresh {
+                client: client.clone(),
+                access_token: auth.access_token.clone(),
+                expires_at,
+            },
+        );
     }
 }
 
@@ -721,6 +923,7 @@ fn installed_antigravity_artifacts() -> Vec<PathBuf> {
             "Contents/Resources/app/extensions/antigravity/bin/language_server_macos",
             "Contents/Resources/app/out/main.js",
             "Contents/Resources/bin/language_server",
+            "Contents/Resources/bin/agy",
             "Contents/MacOS/agy",
         ];
         for root in roots {
@@ -1387,8 +1590,8 @@ fn is_missing_io(error: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        canonical_plan_label, load_auth, parse_auth_text, parse_plan, parse_usage,
-        quota_user_agent, AuthError, AuthState,
+        agy_version_to_send, canonical_plan_label, load_auth, parse_agy_version, parse_auth_text,
+        parse_plan, parse_usage, quota_user_agent, AuthError, AuthState,
     };
     use chrono::{Duration, Utc};
 
@@ -1434,12 +1637,13 @@ mod tests {
     }
 
     #[test]
-    fn argon_group_is_separate_from_gemini_in_any_order() {
-        // Live shape from agy 1.3.6 on 2026-10-16, with Argon listed first.
+    fn legacy_argon_group_is_preserved_as_extra_group_in_any_order() {
+        // Real captured three-group response shape where a separate model group
+        // precedes the generic Gemini group.
         let service = parse_usage(
             r#"{"groups":[
               {"displayName":"Gemini 4 Argon","buckets":[
-                {"bucketId":"gemini-argon-wtu-weekly","window":"weekly",
+                {"bucketId":"gemini-argon-weekly","window":"weekly",
                  "remainingFraction":0.858625,"resetTime":"2026-10-23T02:13:23Z"}]},
               {"displayName":"Gemini Models","buckets":[
                 {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.9769,
@@ -1453,14 +1657,53 @@ mod tests {
         .expect("three-group summary");
         assert_eq!(service.seven_day_percent.map(f64::round), Some(2.0));
         assert_eq!(service.five_hour_percent.map(f64::round), Some(6.0));
-        assert_eq!(service.argon_seven_day_percent.map(f64::round), Some(14.0));
-        assert!(service.argon_seven_day_reset_local.is_some());
         assert_eq!(service.claude_seven_day_percent.map(f64::round), Some(45.0));
+        assert_eq!(service.extra_groups.len(), 1);
+        assert_eq!(service.extra_groups[0].label, "ARGON");
+        assert_eq!(
+            service.extra_groups[0].seven_day_percent.map(f64::round),
+            Some(14.0)
+        );
+        assert!(service.extra_groups[0].seven_day_reset_local.is_some());
     }
 
     #[test]
-    fn quota_user_agent_names_a_cli_version_with_argon() {
-        assert!(quota_user_agent().ends_with(" antigravity/cli/1.3.6"));
+    fn future_extra_model_groups_preserve_distinct_labels() {
+        let service = parse_usage(
+            r#"{"groups":[
+              {"displayName":"Gemini Models","buckets":[
+                {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.90,
+                 "resetTime":"2026-10-23T01:08:57Z"}]},
+              {"displayName":"Claude Models","buckets":[
+                {"bucketId":"claude-weekly","window":"weekly","remainingFraction":0.60,
+                 "resetTime":"2026-10-20T14:51:38Z"}]},
+              {"displayName":"GPT Models","buckets":[
+                {"bucketId":"gpt-weekly","window":"weekly","remainingFraction":0.40,
+                 "resetTime":"2026-10-21T14:51:38Z"}]},
+              {"displayName":"Gemini 4 Carbon","buckets":[
+                {"bucketId":"gemini-carbon-weekly","window":"weekly","remainingFraction":0.25,
+                 "resetTime":"2026-10-22T14:51:38Z"}]}]}"#,
+        )
+        .expect("multi-group summary");
+        assert_eq!(service.seven_day_percent.map(f64::round), Some(10.0));
+        assert_eq!(service.claude_seven_day_percent.map(f64::round), Some(40.0));
+        let labels: Vec<&str> = service
+            .extra_groups
+            .iter()
+            .map(|group| group.label.as_str())
+            .collect();
+        assert_eq!(labels, vec!["GPT", "CARBON"]);
+    }
+
+    #[test]
+    fn agy_version_parser_and_floor_work() {
+        assert_eq!(parse_agy_version("1.5.28\n"), Some([1, 5, 28]));
+        assert_eq!(parse_agy_version("agy v1.6.2-beta"), Some([1, 6, 2]));
+        assert_eq!(parse_agy_version("not a version"), None);
+        assert_eq!(agy_version_to_send(None), "1.5.28");
+        assert_eq!(agy_version_to_send(Some([1, 4, 0])), "1.5.28");
+        assert_eq!(agy_version_to_send(Some([1, 6, 1])), "1.6.1");
+        assert!(quota_user_agent().contains(" antigravity/cli/"));
     }
 
     #[test]

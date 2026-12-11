@@ -89,6 +89,14 @@ export interface CursorService {
   grokBotResetLocal?: string;
 }
 
+export interface AntigravityQuotaGroup {
+  label: string;
+  fiveHourPercent?: number;
+  sevenDayPercent?: number;
+  fiveHourResetLocal?: string;
+  sevenDayResetLocal?: string;
+}
+
 export interface AntigravityService {
   status: string;
   fromCache: boolean;
@@ -102,8 +110,7 @@ export interface AntigravityService {
   claudeSevenDayPercent?: number;
   claudeFiveHourResetLocal?: string;
   claudeSevenDayResetLocal?: string;
-  argonSevenDayPercent?: number;
-  argonSevenDayResetLocal?: string;
+  extraGroups?: AntigravityQuotaGroup[];
 }
 
 export interface OpenCodeGoService {

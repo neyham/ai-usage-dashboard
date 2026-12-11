@@ -557,11 +557,11 @@ async function assertTwoPanelSide(page) {
     };
   });
   assert.equal(geometry.count, "2");
-  assert.equal(geometry.columns, 2, "two panels use two columns");
+  assert.equal(geometry.columns, 1, "two panels stack as full-width banners");
   assert.equal(geometry.panels.length, 2);
   const [first, second] = geometry.panels;
-  assert.ok(Math.abs(first.top - second.top) <= 2, "two panels share one row");
-  assert.ok(second.left >= first.right - 2, "second panel sits beside the first");
+  assert.ok(Math.abs(first.left - second.left) <= 2, "two panels align horizontally");
+  assert.ok(second.top >= first.bottom - 2, "second panel sits below the first");
 }
 
 async function assertThreePanelT(page) {
@@ -587,8 +587,10 @@ async function assertThreePanelT(page) {
   assert.equal(geometry.columns, 2, "three panels use two columns");
   assert.equal(geometry.rows, 2, "three panels use two rows");
   assert.equal(geometry.panels.length, 3);
-  const [first, second, third] = geometry.panels;
-  assert.ok(first.width > second.width + 2, "first panel is the full-width top row");
+  const [first, second, third] = [...geometry.panels].sort(
+    (a, b) => (Math.abs(a.top - b.top) > 2 ? a.top - b.top : a.left - b.left),
+  );
+  assert.ok(first.width > second.width + 2, "top panel is the full-width top row");
   assert.ok(second.top >= first.bottom - 2, "second panel sits below the top row");
   assert.ok(Math.abs(second.top - third.top) <= 2, "bottom panels share one row");
   assert.ok(third.left >= second.right - 2, "third panel sits beside the second");
@@ -632,13 +634,19 @@ async function assertPlanPill(page, panelSelector, text) {
 }
 
 async function assertIpTitles(page) {
-  const titleColors = await page.locator(".panel-title").evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).color),
+  const titleStyles = await page.locator(".panel-title").evaluateAll((els) =>
+    els.map((el) => {
+      const style = getComputedStyle(el);
+      return { color: style.color, shadow: style.textShadow };
+    }),
   );
-  assert.ok(titleColors.length >= 1, "expected panel titles");
+  assert.ok(titleStyles.length >= 1, "expected panel titles");
   assert.ok(
-    titleColors.every((color) => color === "rgb(255, 248, 240)"),
-    `IP titles should be cream, got ${titleColors.join(" | ")}`,
+    titleStyles.every(
+      ({ color, shadow }) =>
+        (color === "rgb(255, 248, 240)" || color === "rgb(18, 18, 18)") && shadow === "none",
+    ),
+    `IP titles should use crisp solid onField ink without stroke, got ${JSON.stringify(titleStyles)}`,
   );
 }
 
@@ -1419,8 +1427,13 @@ async function checkAntigravityPanel(browser) {
         claudeSevenDayResetLocal: "08-24 22:51",
         claudeFiveHourPercent: 100,
         claudeFiveHourResetLocal: "08-19 23:11",
-        argonSevenDayPercent: 23,
-        argonSevenDayResetLocal: "08-23 10:13",
+        extraGroups: [
+          {
+            label: "CARBON",
+            sevenDayPercent: 23,
+            sevenDayResetLocal: "08-23 10:13",
+          },
+        ],
       },
     },
   };
@@ -1438,7 +1451,7 @@ async function checkAntigravityPanel(browser) {
     const chips = await layoutPage
       .locator(".panel-antigravity .gauge-legend-item")
       .evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ").trim()));
-    const dated = ["GEMINI 7D 21 08-20", "GEMINI 5H 27 14:20", "CLAUDE · GPT 7D 45 08-24", "CLAUDE · GPT 5H 100 23:11", "ARGON 7D 23 08-23"];
+    const dated = ["GEMINI 7D 21 08-20", "GEMINI 5H 27 14:20", "CLAUDE · GPT 7D 45 08-24", "CLAUDE · GPT 5H 100 23:11", "CARBON 7D 23 08-23"];
     const expected = viewport.width <= 960 ? dated.map((chip) => chip.replace(/ \S+$/, "")) : dated;
     assert.deepEqual(chips, expected, `grouped chips at ${viewport.width}x${viewport.height}`);
     // The ring keeps the size of its row (Claude has no banked-resets line).
@@ -1553,16 +1566,17 @@ async function checkXSubscription(browser) {
   await page.locator(".panel-grok").waitFor();
   assert.equal(await page.locator(".panel-cursor").count(), 0);
 
-  // Ring meters (two side-by-side cards) keep the product and group detail.
+  // Ring meters (six-card grid) keep the product and group detail.
   const ringPair = {
     ...baseSummary,
     enabledProviders: {
-      codex: false,
-      claude: false,
-      deepseek: false,
+      codex: true,
+      claude: true,
+      deepseek: true,
       grok: true,
       cursor: true,
       antigravity: true,
+      opencodego: true,
     },
     services: {
       ...baseSummary.services,
@@ -1571,8 +1585,13 @@ async function checkXSubscription(browser) {
         ...baseSummary.services.antigravity,
         claudeSevenDayPercent: 12,
         claudeFiveHourPercent: 40,
-        argonSevenDayPercent: 14,
-        argonSevenDayResetLocal: "08-23 10:13",
+        extraGroups: [
+          {
+            label: "CARBON",
+            sevenDayPercent: 14,
+            sevenDayResetLocal: "08-23 10:13",
+          },
+        ],
       },
     },
   };
@@ -1588,7 +1607,7 @@ async function checkXSubscription(browser) {
   assert.equal(await page.locator(".panel-grok .gauge-stage").getAttribute("data-rings"), "1");
   assert.equal(await page.locator(".panel-grok .gauge-seg[data-seg]").count(), 3);
   const agLegend = (await page.locator(".panel-antigravity .gauge-legend").textContent()) ?? "";
-  assert.match(agLegend, /GEMINI 7D 21.*GEMINI 5H 27.*CLAUDE · GPT 7D 12.*CLAUDE · GPT 5H 40.*ARGON 7D 14/);
+  assert.match(agLegend, /GEMINI 7D 21.*GEMINI 5H 27.*CLAUDE · GPT 7D 12.*CLAUDE · GPT 5H 40.*CARBON 7D 14/);
   // The ring draws Gemini, so the Gemini 7D readout sits on the outer arc.
   assert.match(
     (await page.locator(".panel-antigravity .gauge-stage").getAttribute("aria-label")) ?? "",
@@ -1683,8 +1702,13 @@ async function checkXSubscription(browser) {
         claudeFiveHourPercent: 40,
         claudeSevenDayResetLocal: "08-20 11:59",
         claudeFiveHourResetLocal: "08-19 14:20",
-        argonSevenDayPercent: 14,
-        argonSevenDayResetLocal: "08-23 10:13",
+        extraGroups: [
+          {
+            label: "CARBON",
+            sevenDayPercent: 14,
+            sevenDayResetLocal: "08-23 10:13",
+          },
+        ],
       },
     },
   };
@@ -1693,7 +1717,7 @@ async function checkXSubscription(browser) {
   await page.locator('.panel-antigravity[data-meter="bar"]').waitFor();
   assert.deepEqual(
     await page.locator(".panel-antigravity .ip-bar-group").allTextContents(),
-    ["GEMINI", "CLAUDE · GPT", "ARGON"],
+    ["GEMINI", "CLAUDE · GPT", "CARBON"],
   );
   assert.equal(await page.locator(".panel-antigravity .ip-bar").count(), 5);
   // Gemini 7D heads the card even when Claude/GPT 5H is busier.
@@ -2486,15 +2510,20 @@ async function checkArtSkin(browser) {
     (await splitPage.locator(".panel-codex .gauge-legend").textContent()) ?? "",
     /RESET/,
   );
-  const titleColors = await splitPage.locator(".panel-title").evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).color),
+  const titleStyles = await splitPage.locator(".panel-title").evaluateAll((els) =>
+    els.map((el) => {
+      const style = getComputedStyle(el);
+      return { color: style.color, shadow: style.textShadow };
+    }),
   );
-  assert.ok(titleColors.length >= 5, `expected five IP titles, got ${titleColors.length}`);
+  assert.ok(titleStyles.length >= 5, `expected five IP titles, got ${titleStyles.length}`);
   assert.ok(
-    titleColors.every((color) => color === titleColors[0]),
-    `IP titles should share one color, got ${titleColors.join(" | ")}`,
+    titleStyles.every(
+      ({ color, shadow }) =>
+        (color === "rgb(255, 248, 240)" || color === "rgb(18, 18, 18)") && shadow === "none",
+    ),
+    `IP titles should use crisp solid onField ink without muddy stroke, got ${JSON.stringify(titleStyles)}`,
   );
-  assert.equal(titleColors[0], "rgb(255, 248, 240)");
   const grokPlan = await splitPage.locator(".panel-grok .panel-plan").evaluate((el) => {
     const style = getComputedStyle(el);
     return {
@@ -2669,10 +2698,10 @@ async function captureReadmeScreenshots(browser) {
     const { context, page } = await openShot(twoSide, { width: 1600, height: 900, skin: "ip" });
     assert.equal(await page.locator(".panel").count(), 2);
     await assertTwoPanelSide(page);
-    await page.locator('.panel-grok[data-meter="ring"]').waitFor();
-    await page.locator('.panel-cursor[data-meter="ring"]').waitFor();
-    assert.equal(await page.locator(".panel-grok").getAttribute("data-meter"), "ring");
-    assert.equal(await page.locator(".panel-cursor").getAttribute("data-meter"), "ring");
+    await page.locator('.panel-grok[data-meter="bar"][data-ip-layout="split"]').waitFor();
+    await page.locator('.panel-cursor[data-meter="bar"][data-ip-layout="split"]').waitFor();
+    assert.equal(await page.locator(".panel-grok").getAttribute("data-meter"), "bar");
+    assert.equal(await page.locator(".panel-cursor").getAttribute("data-meter"), "bar");
     assert.deepEqual(await inspectLayout(page, { width: 1600, height: 900 }), []);
     await page.screenshot({ path: join(artifactDir, "two-panel-side.png"), scale: "css" });
     await context.close();
@@ -2792,8 +2821,13 @@ async function captureReadmeScreenshots(browser) {
       claudeSevenDayPercent: 12,
       claudeFiveHourResetLocal: "08-19 14:20",
       claudeSevenDayResetLocal: "08-20 11:59",
-      argonSevenDayPercent: 14,
-      argonSevenDayResetLocal: "08-23 10:13",
+      extraGroups: [
+        {
+          label: "CARBON",
+          sevenDayPercent: 14,
+          sevenDayResetLocal: "08-23 10:13",
+        },
+      ],
     });
     const fourCards = {
       ...fourWindows,
@@ -2884,8 +2918,8 @@ async function captureReadmeScreenshots(browser) {
   await mkdir(mascotDir, { recursive: true });
   for (const kind of ["codex", "claude", "deepseek", "grok", "antigravity", "opencodego"]) {
     await copyFile(
-      join(root, "src", "assets", "mascots-ip", `${kind}-idle.png`),
-      join(mascotDir, `${kind}-idle.png`),
+      join(root, "src", "assets", "mascots-ip", `${kind}-idle.webp`),
+      join(mascotDir, `${kind}-idle.webp`),
     );
   }
 }

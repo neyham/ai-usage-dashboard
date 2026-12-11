@@ -3,13 +3,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ArtSkin } from "../ipTheme";
 import type { EnabledProviders, WindowMode } from "../types";
 
-// Grok and Cursor are one X toggle: on The X Subscription they share one
-// pool, and unswitched seats still show whichever side is signed in.
+// Grok Build (formerly Cursor) and Grok share one X Subscription pool, while
+// legacy Cursor Pro seats still appear automatically when signed in.
 const PROVIDERS: Array<{ id: string; keys: Array<keyof EnabledProviders>; label: string; code: string }> = [
   { id: "codex", keys: ["codex"], label: "CODEX", code: "SYS-01" },
   { id: "claude", keys: ["claude"], label: "CLAUDE", code: "SYS-02" },
   { id: "deepseek", keys: ["deepseek"], label: "DEEPSEEK", code: "SYS-03" },
-  { id: "x", keys: ["grok", "cursor"], label: "X · GROK + CURSOR", code: "SYS-04" },
+  { id: "x", keys: ["grok", "cursor"], label: "X · GROK BUILD", code: "SYS-04" },
   { id: "antigravity", keys: ["antigravity"], label: "ANTIGRAVITY", code: "SYS-06" },
   { id: "opencodego", keys: ["opencodego"], label: "OPENCODE GO", code: "SYS-07" },
 ];

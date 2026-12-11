@@ -2,6 +2,60 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.10.0] - 2026-12-11
+
+### Added
+
+- **Live reset countdowns and pace ticks.** Usage bars now prepend live
+  relative countdowns (`RESET IN 2D 8H · ...`) and draw linear expected-pace
+  reference ticks across `5H`, `7D`, and calendar-month windows, ticking once
+  per minute while the dashboard is visible.
+- **X / Grok Build prepaid balance chip.** Positive prepaid credit balances
+  reported by the Grok billing API now render alongside the unified X usage
+  bar and ring legend (`PREPAID · $XX.XX`).
+- **Dynamic Antigravity quota groups.** Server-reported model-specific groups
+  beyond Gemini and Claude/GPT are preserved dynamically (up to two extra
+  groups rendered) instead of hardcoding the retired Argon group.
+- **Tier-aware 3-card hero layout.** Three-card dashboards now promote the
+  highest subscription tier (`L > M > S`, with `Ultra`/`Heavy` preferred over
+  `Super`) to the full-width top hero row, matching five-card layout rules.
+
+### Changed
+
+- **Antigravity artwork and WebP asset slimming.** Replaced the default
+  Antigravity IP mascot with the cat-eared Gemini-chan set, removed 30 unused
+  legacy PNGs, and converted all 60 bundled IP sprites to WebP (cutting the
+  bundled native binary size by ~68%).
+- **IP & Classic EVA visual polish.** Removed fuzzy black strokes on small IP
+  metadata labels, improved light-card contrast (`DeepSeek`, `OpenCode Go`),
+  replaced DeepSeek's empty black ring track with a gold decorative halo, and
+  refined Classic EVA `CNY` balance typography.
+- **Antigravity CLI version header.** Sends the newer of the local
+  `agy --version` (cached 6 hours) and floor `1.5.28` instead of a static
+  `1.3.6` header, and prunes expired entries from the in-memory refresh cache.
+- **Release upgrade baseline & third-party notices.** Release upgrade checks
+  now use `0.9.7` as the baseline, and `THIRD_PARTY_NOTICES.md` documents the
+  CC BY-NC-SA 4.0 attribution and ShareAlike terms for the optional IP mascot
+  artwork.
+
+### Fixed
+
+- **Grok CLI auto-renewal on system PATH installs.** Renewing an expired
+  `~/.grok/auth.json` OIDC token now falls back to `grok` on `PATH` and common
+  system install directories (`/opt/homebrew/bin`, `/usr/local/bin`,
+  `/usr/bin`, `~/.local/bin`) with `GROK_HOME` pinned, instead of failing when
+  `~/.grok/bin/grok` is absent.
+- **Grok unified X billing detection.** Unified X billing accounts that have
+  only used Grok Build in the current period (with unified billing markers) no
+  longer fall back to legacy split mode.
+- **Antigravity Gemini-first readout & mascot mood sync.** Multi-group
+  Antigravity cards keep the headline readout, 6-card ring, and mascot mood
+  aligned on the primary Gemini quota whenever Gemini windows are present,
+  while still rendering Claude/GPT and extra groups below with their own bar
+  tones.
+- **README Keychain documentation.** Removed the outdated statement claiming
+  macOS Keychain Claude logins were unsupported.
+
 ## [0.9.7] - 2026-11-20
 
 ### Security

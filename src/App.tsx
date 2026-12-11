@@ -351,15 +351,18 @@ export default function App() {
   const enabledCount = enabledKinds.length;
   const panelLayout = useMemo(() => {
     const sizes = {} as Record<ProviderKind, PlanSize>;
+    const plans: Partial<Record<ProviderKind, string>> = {};
     const updates: StoredPlanSizes = {};
     for (const kind of enabledKinds) {
-      const resolved = resolveSize(kind, livePlanOf(kind, summary.services), storedPlanSizes);
+      const livePlan = livePlanOf(kind, summary.services);
+      const resolved = resolveSize(kind, livePlan, storedPlanSizes);
       sizes[kind] = resolved.size;
+      plans[kind] = livePlan ?? storedPlanSizes[kind]?.plan ?? undefined;
       if (resolved.next) {
         updates[kind] = resolved.next;
       }
     }
-    const layout = computePanelLayout(enabledKinds, sizes);
+    const layout = computePanelLayout(enabledKinds, sizes, plans);
     return {
       sizes,
       updates,

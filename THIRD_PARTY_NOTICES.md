@@ -98,6 +98,33 @@ CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE
 THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## IP Mascot Artwork (Optional IP Skin)
+
+The source code of AI Usage Dashboard is licensed under the MIT License
+(`LICENSE`). The optional IP-skin character illustrations under
+`src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` include
+non-commercial fan-derivative chibi adaptations inspired by the community
+"AI-chan / AI 娘" character designs curated by **ZipZipPipe**
+(`https://space.bilibili.com/3493120660801725`, `https://github.com/ZipZipPipe`)
+and upstream community creators (including the original DeepSeek whale-maid
+character concept by **上善无形**), which are shared under **Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**
+(`https://creativecommons.org/licenses/by-nc-sa/4.0/`).
+
+- **Modifications:** Redrawn as chibi portrait and corner-emerge UI sprites
+  with five quota-mood expressions (`idle`, `focus`, `tense`, `over`, `error`)
+  and encoded as WebP for the dashboard's IP skin.
+- **ShareAlike & NonCommercial terms:** The derivative character illustration
+  files under `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` are
+  themselves licensed under **CC BY-NC-SA 4.0**. Do not use those derivative
+  character illustrations for commercial purposes, paid merchandise, or
+  commercial redistribution.
+- **MIT-only / commercial builds:** For strictly MIT-licensed or commercial
+  distributions, use the Classic EVA skin (`artSkin: "ring"`), which contains
+  no character artwork, and replace or strip the files under
+  `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` with your own
+  assets before bundling.
+
 ## Package dependencies
 
 JavaScript and Rust package dependencies are enumerated in `package-lock.json`

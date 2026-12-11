@@ -503,13 +503,22 @@ fn parse_credits_at(body: &str, now: DateTime<Utc>) -> anyhow::Result<PeriodUsag
         .find(|(name, _)| product_key(name) == "grokbuild")
         .map(|(_, percent)| *percent);
     // Under The X Subscription one weekly pool covers Chat, Bot, Build and
-    // Cursor. A Build-only breakdown is the older Grok Build allowance; an
-    // untouched pool omits the breakdown entirely.
+    // legacy Cursor. After the Cursor -> Grok Build rebrand, a switched seat
+    // may only have GrokBuild usage in productUsage, so also recognize explicit
+    // unified billing signals (topUpMethod or positive prepaidBalance).
+    let raw_prepaid = config
+        .get("prepaidBalance")
+        .and_then(money_value)
+        .filter(|cents| cents.is_finite() && *cents >= 0.0)
+        .map(|cents| cents.round() as i64);
+    let has_unified_billing_marker =
+        config.get("topUpMethod").is_some() || raw_prepaid.is_some_and(|cents| cents > 0);
     let unified = config
         .get("isUnifiedBillingUser")
         .and_then(Value::as_bool)
         .unwrap_or(false)
         && (raw_products.is_empty()
+            || has_unified_billing_marker
             || raw_products
                 .iter()
                 .any(|(name, _)| product_key(name) != "grokbuild"));
@@ -573,13 +582,9 @@ fn parse_credits_at(body: &str, now: DateTime<Utc>) -> anyhow::Result<PeriodUsag
         products,
         // proto3 JSON omits zero Cents, so a unified pool without the field
         // has no prepaid credit rather than an unknown balance.
-        prepaid_balance_cents: unified.then(|| {
-            config
-                .get("prepaidBalance")
-                .and_then(money_value)
-                .filter(|cents| cents.is_finite() && *cents >= 0.0)
-                .map_or(0, |cents| cents.round() as i64)
-        }),
+        prepaid_balance_cents: unified
+            .then(|| raw_prepaid.unwrap_or(0))
+            .or_else(|| raw_prepaid.filter(|cents| *cents > 0)),
     })
 }
 
@@ -870,10 +875,10 @@ fn reserve_auth_refresh_at(
 
 fn build_auth_refresh_command(configured: &str) -> anyhow::Result<Command> {
     if !configured.is_empty() {
-        return build_native_auth_refresh_command(Path::new(configured));
+        return build_native_auth_refresh_command(Path::new(configured), false);
     }
 
-    build_native_auth_refresh_command(&default_auth_path()?)
+    build_native_auth_refresh_command(&default_auth_path()?, true)
 }
 
 fn default_auth_path() -> anyhow::Result<PathBuf> {
@@ -896,16 +901,62 @@ fn grok_home_from_auth_path(path: &Path) -> anyhow::Result<&Path> {
         .context("Grok auth path has no home directory")
 }
 
-fn build_native_auth_refresh_command(auth_path: &Path) -> anyhow::Result<Command> {
-    let home = grok_home_from_auth_path(auth_path)?;
-    let cli_name = if cfg!(windows) { "grok.exe" } else { "grok" };
-    let cli = home.join(".grok").join("bin").join(cli_name);
-    if !cli.is_file() {
-        bail!("official Grok CLI is unavailable");
+fn resolve_grok_cli(home: &Path, allow_system_fallback: bool) -> Option<PathBuf> {
+    let cli_names: &[&str] = if cfg!(windows) {
+        &["grok.exe", "grok.cmd"]
+    } else {
+        &["grok"]
+    };
+
+    let home_bin = home.join(".grok").join("bin");
+    for name in cli_names {
+        let candidate = home_bin.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
     }
+
+    if !allow_system_fallback {
+        return None;
+    }
+
+    let mut search_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|raw| std::env::split_paths(&raw).collect())
+        .unwrap_or_default();
+    search_dirs.push(home.join(".local").join("bin"));
+    #[cfg(unix)]
+    {
+        search_dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        search_dirs.push(PathBuf::from("/usr/local/bin"));
+        search_dirs.push(PathBuf::from("/usr/bin"));
+    }
+
+    find_grok_cli_in_dirs(&search_dirs, cli_names)
+}
+
+fn find_grok_cli_in_dirs(dirs: &[PathBuf], cli_names: &[&str]) -> Option<PathBuf> {
+    for dir in dirs {
+        for name in cli_names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn build_native_auth_refresh_command(
+    auth_path: &Path,
+    allow_system_fallback: bool,
+) -> anyhow::Result<Command> {
+    let home = grok_home_from_auth_path(auth_path)?;
+    let cli = resolve_grok_cli(home, allow_system_fallback)
+        .ok_or_else(|| anyhow!("official Grok CLI is unavailable"))?;
 
     let mut command = Command::new(cli);
     command.env("HOME", home);
+    command.env("GROK_HOME", home.join(".grok"));
     #[cfg(windows)]
     command.env("USERPROFILE", home);
     add_auth_refresh_args(&mut command);
@@ -1087,12 +1138,12 @@ fn compare_candidates(left: &AuthCandidate, right: &AuthCandidate) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::{
-        finish_optional_settings, grok_api_request, grok_home_from_auth_path, parse_auth_at,
-        parse_auth_state_at, parse_credits, parse_credits_at, parse_monthly,
-        parse_remaining_resets_json, parse_settings_plan, plan_from_access_token,
-        read_bounded_utf8, reserve_auth_refresh_at, service_from_responses, AuthState,
-        ACCESS_UNAVAILABLE, BILLING_URL, CREDITS_URL, GROK_CLIENT_SURFACE, LOGIN_REQUIRED,
-        MAX_AUTH_BYTES, SETTINGS_URL,
+        find_grok_cli_in_dirs, finish_optional_settings, grok_api_request,
+        grok_home_from_auth_path, parse_auth_at, parse_auth_state_at, parse_credits,
+        parse_credits_at, parse_monthly, parse_remaining_resets_json, parse_settings_plan,
+        plan_from_access_token, read_bounded_utf8, reserve_auth_refresh_at, service_from_responses,
+        AuthState, ACCESS_UNAVAILABLE, BILLING_URL, CREDITS_URL, GROK_CLIENT_SURFACE,
+        LOGIN_REQUIRED, MAX_AUTH_BYTES, SETTINGS_URL,
     };
     #[cfg(unix)]
     use super::{read_auth_with_refresh_dir, renew_auth_with_official_cli};
@@ -1501,6 +1552,28 @@ EOF
     }
 
     #[test]
+    fn find_grok_cli_in_dirs_falls_back_to_system_bin() {
+        let root = std::env::temp_dir().join(format!(
+            "ai-usage-grok-cli-lookup-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let empty_dir = root.join("empty");
+        let sys_dir = root.join("usr-bin");
+        std::fs::create_dir_all(&empty_dir).expect("create empty dir");
+        std::fs::create_dir_all(&sys_dir).expect("create sys dir");
+        let cli = sys_dir.join("grok");
+        std::fs::write(&cli, "#!/bin/sh\n").expect("write fake cli");
+
+        let found = find_grok_cli_in_dirs(&[empty_dir, sys_dir], &["grok"]);
+        assert_eq!(found.as_deref(), Some(cli.as_path()));
+
+        std::fs::remove_dir_all(root).expect("remove fake cli lookup dir");
+    }
+
+    #[test]
     fn credits_prefer_combined_percent_and_use_server_period_type() {
         let usage = parse_credits(
             r#"{
@@ -1586,6 +1659,53 @@ EOF
         assert!(!usage.unified);
         assert!(usage.products.is_empty());
         assert_eq!(usage.prepaid_balance_cents, None);
+    }
+
+    #[test]
+    fn non_unified_positive_prepaid_balance_is_preserved() {
+        let usage = parse_credits(
+            r#"{"config":{
+                "currentPeriod":{"type":"WEEKLY"},
+                "creditUsagePercent":24,
+                "productUsage":[{"product":"PRODUCT_GROK_BUILD","usagePercent":24}],
+                "prepaidBalance":{"val":1850}
+            }}"#,
+        )
+        .expect("valid non-unified prepaid credits");
+        assert!(!usage.unified);
+        assert_eq!(usage.prepaid_balance_cents, Some(1850));
+
+        let zero = parse_credits(
+            r#"{"config":{
+                "currentPeriod":{"type":"WEEKLY"},
+                "creditUsagePercent":24,
+                "productUsage":[{"product":"PRODUCT_GROK_BUILD","usagePercent":24}],
+                "prepaidBalance":{"val":0}
+            }}"#,
+        )
+        .expect("valid non-unified zero prepaid credits");
+        assert!(!zero.unified);
+        assert_eq!(zero.prepaid_balance_cents, None);
+    }
+
+    #[test]
+    fn x_subscription_with_only_grok_build_usage_and_prepaid_stays_unified() {
+        let usage = parse_credits(
+            r#"{"config":{
+                "currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY"},
+                "creditUsagePercent":24,
+                "productUsage":[{"product":"GrokBuild","usagePercent":24}],
+                "isUnifiedBillingUser":true,
+                "prepaidBalance":{"val":1850},
+                "topUpMethod":"TOP_UP_METHOD_SAVED_PAYMENT_METHOD"
+            }}"#,
+        )
+        .expect("valid post-rebrand unified credits");
+        assert!(usage.unified);
+        assert_eq!(usage.percent, Some(24.0));
+        assert_eq!(usage.prepaid_balance_cents, Some(1850));
+        assert_eq!(usage.products.len(), 1);
+        assert_eq!(usage.products[0].label, "BUILD");
     }
 
     #[test]

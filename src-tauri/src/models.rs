@@ -267,6 +267,20 @@ impl Default for CursorService {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravityQuotaGroup {
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub five_hour_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub seven_day_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub five_hour_reset_local: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub seven_day_reset_local: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AntigravityService {
@@ -292,11 +306,10 @@ pub struct AntigravityService {
     pub claude_five_hour_reset_local: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub claude_seven_day_reset_local: Option<String>,
-    /// Separate weekly Gemini 4 Argon quota on paid Pro plans.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub argon_seven_day_percent: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub argon_seven_day_reset_local: Option<String>,
+    /// Any additional server-reported quota groups (for example model-specific
+    /// pools such as Carbon, Neon, or Orchestrator) beyond Gemini and Claude/GPT.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub extra_groups: Vec<AntigravityQuotaGroup>,
 }
 
 impl Default for AntigravityService {
@@ -314,8 +327,7 @@ impl Default for AntigravityService {
             claude_seven_day_percent: None,
             claude_five_hour_reset_local: None,
             claude_seven_day_reset_local: None,
-            argon_seven_day_percent: None,
-            argon_seven_day_reset_local: None,
+            extra_groups: Vec::new(),
         }
     }
 }

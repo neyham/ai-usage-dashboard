@@ -168,11 +168,48 @@ export function resolveSize(
   return { size: sizeFromPlan(kind, undefined) };
 }
 
-function rankProviders(kinds: ProviderKind[], sizes: Record<ProviderKind, PlanSize>): ProviderKind[] {
+function planTierWeight(plan: string | undefined): number {
+  const normalized = plan?.trim().toLowerCase() ?? "";
+  if (
+    normalized === "google ai ultra" ||
+    normalized === "ai ultra" ||
+    normalized === "supergrok heavy" ||
+    normalized === "supergrokpro" ||
+    normalized === "supergrok_heavy" ||
+    normalized === "ultra"
+  ) {
+    return 3;
+  }
+  if (normalized === "super" || normalized === "enterprise") {
+    return 2;
+  }
+  if (
+    normalized === "pro" ||
+    normalized === "google ai pro" ||
+    normalized === "max" ||
+    normalized === "team" ||
+    normalized === "business" ||
+    normalized === "plus" ||
+    normalized === "premium"
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+function rankProviders(
+  kinds: ProviderKind[],
+  sizes: Record<ProviderKind, PlanSize>,
+  plans: Partial<Record<ProviderKind, string>> = {},
+): ProviderKind[] {
   return [...kinds].sort((left, right) => {
     const delta = SIZE_RANK[sizes[right]] - SIZE_RANK[sizes[left]];
     if (delta !== 0) {
       return delta;
+    }
+    const weightDelta = planTierWeight(plans[right]) - planTierWeight(plans[left]);
+    if (weightDelta !== 0) {
+      return weightDelta;
     }
     return PROVIDER_ORDER.indexOf(left) - PROVIDER_ORDER.indexOf(right);
   });
@@ -185,11 +222,29 @@ function byProviderOrder(left: ProviderKind, right: ProviderKind): number {
 export function computePanelLayout(
   enabled: ProviderKind[],
   sizes: Record<ProviderKind, PlanSize>,
+  plans: Partial<Record<ProviderKind, string>> = {},
 ): {
   mode: LayoutMode;
   placements: Partial<Record<ProviderKind, GridSlot>>;
   slots: Partial<Record<ProviderKind, string>>;
 } {
+  if (enabled.length === 3) {
+    const [hero, left, right] = rankProviders(enabled, sizes, plans);
+    return {
+      mode: "equal",
+      placements: {
+        [hero]: { column: "1 / -1", row: "1 / 2" },
+        [left]: { column: "1 / 2", row: "2 / 3" },
+        [right]: { column: "2 / 3", row: "2 / 3" },
+      },
+      slots: {
+        [hero]: "hero",
+        [left]: "a",
+        [right]: "b",
+      },
+    };
+  }
+
   if (enabled.length !== 5) {
     return { mode: "equal", placements: {}, slots: {} };
   }
@@ -292,9 +347,12 @@ export function topBarCovers(
     case 0:
       return {};
     case 1:
-    case 3:
-      return covers(kinds[0], kinds[0]);
     case 2:
+      return covers(kinds[0], kinds[0]);
+    case 3: {
+      const top = bySlot("hero") ?? kinds[0];
+      return covers(top, top);
+    }
     case 4:
       return covers(kinds[1], kinds[1]);
     case 5:

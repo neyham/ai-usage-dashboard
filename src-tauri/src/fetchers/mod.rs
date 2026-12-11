@@ -153,7 +153,6 @@ const RESET_WINDOWS: &[(&str, &[&str])] = &[
     ("sevenDayResetLocal", &["sevenDayPercent"]),
     ("claudeFiveHourResetLocal", &["claudeFiveHourPercent"]),
     ("claudeSevenDayResetLocal", &["claudeSevenDayPercent"]),
-    ("argonSevenDayResetLocal", &["argonSevenDayPercent"]),
     (
         "usageResetLocal",
         &[
@@ -192,6 +191,31 @@ fn drop_reset_windows(
             for figure in *figures {
                 card.remove(*figure);
             }
+        }
+    }
+    if let Some(groups) = card.get_mut("extraGroups").and_then(Value::as_array_mut) {
+        groups.retain_mut(|group| {
+            let Some(obj) = group.as_object_mut() else {
+                return false;
+            };
+            for (reset_key, pct_key) in [
+                ("fiveHourResetLocal", "fiveHourPercent"),
+                ("sevenDayResetLocal", "sevenDayPercent"),
+            ] {
+                let expired = obj
+                    .get(reset_key)
+                    .and_then(Value::as_str)
+                    .and_then(|label| reset_label_instant(label, saved_at))
+                    .is_some_and(|reset_at| reset_at <= now);
+                if expired {
+                    obj.remove(reset_key);
+                    obj.remove(pct_key);
+                }
+            }
+            obj.contains_key("fiveHourPercent") || obj.contains_key("sevenDayPercent")
+        });
+        if groups.is_empty() {
+            card.remove("extraGroups");
         }
     }
     // A Claude card with extra usage and no window reads as an account that
