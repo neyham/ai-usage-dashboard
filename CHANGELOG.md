@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [0.10.0] - 2026-12-11
 
+### Security
+
+- Updated `cookie` (`0.18.1` -> `0.18.3`, `RUSTSEC-2026-0594`), `serde_json`
+  (`1.0.154` -> `1.0.157`, `RUSTSEC-2026-0649` / `0650` / `0659`), `url`
+  (`2.5.8` -> `2.5.9`, `RUSTSEC-2026-0592`), and yanked `pin-project-lite`
+  (`0.2.17` -> `0.2.19`) in `src-tauri/Cargo.lock`.
+
 ### Added
 
 - **Live reset countdowns and pace ticks.** Usage bars now prepend live
