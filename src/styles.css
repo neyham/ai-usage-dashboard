@@ -1371,10 +1371,7 @@ body {
   .panels[data-count="7"] .chip {
     padding-inline: 5px;
   }
-  .panels[data-count="4"] .chip-text,
-  .panels[data-count="5"] .chip-text,
-  .panels[data-count="6"] .chip-text,
-  .panels[data-count="7"] .chip-text {
+  .dashboard[data-art="ip"] .panels:is([data-count="4"], [data-count="5"], [data-count="6"], [data-count="7"]) .chip-text {
     display: none;
   }
   .cooldown {
@@ -2196,6 +2193,7 @@ body {
 }
 .dashboard[data-art="ring"] .ip-bar-group {
   background: transparent;
+  font-size: var(--group-detail, 9px);
   padding: 0;
   color: var(--muted);
 }
@@ -2735,7 +2733,7 @@ body {
 }
 .dashboard[data-art="ring"] .ip-bars[data-count="4"] .ip-bar-track,
 .dashboard[data-art="ring"] .ip-bars[data-count="5"] .ip-bar-track {
-  height: 10px;
+  height: var(--group-track, 10px);
 }
 .dashboard[data-art="ring"] .ip-bars[data-count="4"] .ip-bar ~ .ip-bar[data-group-start="true"],
 .dashboard[data-art="ring"] .ip-bars[data-count="5"] .ip-bar ~ .ip-bar[data-group-start="true"] {
@@ -2744,8 +2742,9 @@ body {
 /* Four or five grouped windows (Antigravity's Gemini, Claude/GPT and Argon
    groups) put the group name in a leading column instead of its own row: "GEMINI  7D  RESET …  21%". */
 .dashboard[data-art="ring"] .ip-bars:is([data-count="4"], [data-count="5"]):has(.ip-bar-group) .ip-bar {
-  grid-template-columns: 92px auto minmax(0, 1fr) auto;
-  grid-template-rows: auto 10px;
+  grid-template-columns: var(--group-column, 92px) auto minmax(0, 1fr) auto;
+  grid-template-rows: auto var(--group-track, 10px);
+  row-gap: var(--group-gap, 3px);
   grid-template-areas:
     "group label reset percent"
     "track track track track";
@@ -2800,7 +2799,7 @@ body {
   align-items: baseline;
   gap: 8px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--group-font, 12px);
   letter-spacing: 0.08em;
   color: var(--text);
 }
@@ -2851,7 +2850,7 @@ body {
 .dashboard[data-art="ring"] .ip-bar-reset {
   display: block;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: var(--group-detail, 9px);
   line-height: 1.15em;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -2912,4 +2911,79 @@ body {
 }
 .dashboard[data-art="ring"] .ip-bar-track .ip-bar-seg[data-seg="4"] {
   color: color-mix(in srgb, var(--accent) 30%, #4a4a4a);
+}
+
+/* Preserve the status itself before spending space on the decorative label. */
+.dashboard[data-art="ring"] .panel {
+  container: eva-card / inline-size;
+}
+.dashboard[data-art="ring"] .chip-text {
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+@container eva-card (max-width: 310px) {
+  .panel-status {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ps-label {
+    display: none;
+  }
+  .chip {
+    grid-column: 2;
+  }
+  .reset-credits {
+    text-wrap: balance;
+  }
+}
+
+/* Keep portrait cards content-sized when the board becomes a scrolling list. */
+@media (min-width: 960px) and (orientation: landscape) {
+  .dashboard[data-art="ring"] .panels[data-layout="five-hero"] {
+    grid-template-columns: repeat(6, minmax(0, 0.84fr)) repeat(6, minmax(0, 1fr));
+  }
+  .dashboard[data-art="ring"] .panels:is([data-count="5"], [data-count="6"], [data-count="7"]) .panel {
+    container-type: size;
+  }
+}
+@container eva-card (max-height: 216px) {
+  .panel-sub,
+  .panel-code {
+    display: none;
+  }
+}
+
+/* Measure the space left after the header and footer, including a wrapped status. */
+.dashboard[data-art="ring"] :is(.panel-opencodego, .panel[data-slot="hero"]) .panel-body {
+  container: eva-body / size;
+}
+.dashboard[data-art="ring"] .panel-opencodego .ip-bars[data-count="3"] {
+  padding-block: 0;
+  gap: clamp(3px, 12cqh - 11px, 14px);
+}
+.dashboard[data-art="ring"] .panel-opencodego .ip-bars[data-count="3"] .ip-bar {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 52px;
+  grid-template-rows: max-content minmax(5px, 16px) max-content;
+  gap: clamp(1px, 4cqh - 3.5px, 4px);
+}
+.dashboard[data-art="ring"] .panel-opencodego .ip-bars[data-count="3"] .ip-bar-track {
+  height: auto;
+}
+@container eva-body (max-height: 150px) {
+  .dashboard[data-art="ring"] .ip-bar-meta {
+    line-height: 1.1;
+    font-size: 11px;
+  }
+}
+
+@container eva-body (min-height: 260px) and (min-width: 350px) {
+  .dashboard[data-art="ring"] .ip-bars:is([data-count="4"], [data-count="5"]):has(.ip-bar-group) {
+    gap: clamp(10px, 5cqh, 36px);
+    --group-column: calc(10 * var(--group-detail));
+    --group-gap: 8px;
+    --group-track: clamp(12px, 4cqh, 24px);
+    --group-font: clamp(12px, min(3.2cqw, 5cqh), 20px);
+    --group-detail: clamp(9px, 2.4cqw, 14px);
+  }
 }
