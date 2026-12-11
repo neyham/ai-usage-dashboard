@@ -1150,6 +1150,69 @@ async function checkAuthStatusChips(browser) {
   }
 }
 
+async function checkEvaFiveHero(browser) {
+  const summary = structuredClone(summaries.insufficient);
+  Object.assign(summary.enabledProviders, { claude: false, antigravity: true, opencodego: true });
+  delete summary.services.codex.fiveHourPercent;
+  Object.assign(summary.services.antigravity, {
+    plan: "Google AI Ultra",
+    claudeSevenDayPercent: 100,
+    claudeFiveHourPercent: 12,
+    claudeSevenDayResetLocal: "08-03 11:59",
+    claudeFiveHourResetLocal: "07-29 23:20",
+  });
+  summary.services.grok = {
+    status: "NOMINAL", plan: "SuperGrok", unified: true, usagePercent: 18,
+    periodLabel: "7D", usageResetLocal: "08-20 07:55",
+    productUsage: [{ label: "BUILD", percent: 18 }],
+  };
+
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  await page.clock.setFixedTime(new Date(2026, 6, 29, 20, 0));
+  await installTauriMock(page, summary, "normal", false, false, "ring");
+  await page.goto(baseUrl, { waitUntil: "networkidle" });
+  await page.locator('.panel-antigravity[data-slot="hero"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator(".panel-opencodego .ip-bar").count(), 3);
+
+  for (const [width, height] of [[960, 540], [960, 651], [1024, 651], [1160, 752], [1600, 900], [912, 1368]]) {
+    await page.setViewportSize({ width, height });
+    const issues = await inspectLayout(page, { width, height });
+    const failures = await page.locator(".panel").evaluateAll((panels) => {
+      const errors = [];
+      for (const panel of panels) {
+        const footer = panel.querySelector(".panel-status").getBoundingClientRect();
+        const text = panel.querySelector(".chip-text");
+        if (!text.clientHeight || text.scrollWidth > text.clientWidth + 1) {
+          errors.push(`${panel.className}: missing or clipped status`);
+        }
+        for (const word of text.textContent.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(text.firstChild, word.index);
+          range.setEnd(text.firstChild, word.index + word[0].length);
+          if (range.getClientRects().length > 1) errors.push(`split status word: ${word[0]}`);
+        }
+        for (const bar of panel.querySelectorAll(".ip-bar")) {
+          const reset = bar.querySelector(".ip-bar-reset");
+          const track = bar.querySelector(".ip-bar-track").getBoundingClientRect();
+          if (
+            track.height < 4 ||
+            bar.getBoundingClientRect().bottom > footer.top ||
+            !reset.clientHeight ||
+            reset.scrollHeight > reset.clientHeight + 1 ||
+            reset.scrollWidth > reset.clientWidth + 1
+          ) {
+            errors.push(`${panel.className}: clipped or overlapping ${bar.dataset.window}`);
+          }
+        }
+      }
+      return errors;
+    });
+    assert.deepEqual([...issues, ...failures], [], `EVA five-hero ${width}x${height}`);
+  }
+  await page.close();
+}
+
 async function checkCursorPanel(browser) {
   const fourPanel = {
     ...baseSummary,
@@ -2954,6 +3017,8 @@ try {
   }
   await checkProviderSelection(browser);
   process.stdout.write(`PASS provider selection and 0/1/2/3/4-panel layouts\n`);
+  await checkEvaFiveHero(browser);
+  process.stdout.write("PASS EVA five-panel meter and status layout\n");
   await checkCursorPanel(browser);
   process.stdout.write(`PASS Cursor panel meters and 5-panel layout\n`);
   await checkAntigravityPanel(browser);
