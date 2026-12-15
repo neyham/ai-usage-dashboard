@@ -2921,6 +2921,16 @@ body {
   overflow-wrap: normal;
   text-wrap: balance;
 }
+@media (max-width: 520px) {
+  .dashboard[data-art="ring"] .ip-bars:is([data-count="4"], [data-count="5"]):has(.ip-bar-group) .ip-bar {
+    grid-template-columns: var(--group-column, 92px) auto minmax(0, 1fr) auto;
+    grid-template-rows: auto var(--group-track, 10px) auto;
+    grid-template-areas:
+      "group label . percent"
+      "track track track track"
+      "reset reset reset reset";
+  }
+}
 @container eva-card (max-width: 310px) {
   .panel-status {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2944,6 +2954,10 @@ body {
   .dashboard[data-art="ring"] .panels:is([data-count="5"], [data-count="6"], [data-count="7"]) .panel {
     container-type: size;
   }
+  /* Measure the space left after the header and footer, including a wrapped status. */
+  .dashboard[data-art="ring"] :is(.panel-opencodego, .panel[data-slot="hero"]) .panel-body {
+    container: eva-body / size;
+  }
 }
 @container eva-card (max-height: 216px) {
   .panel-sub,
@@ -2952,10 +2966,6 @@ body {
   }
 }
 
-/* Measure the space left after the header and footer, including a wrapped status. */
-.dashboard[data-art="ring"] :is(.panel-opencodego, .panel[data-slot="hero"]) .panel-body {
-  container: eva-body / size;
-}
 .dashboard[data-art="ring"] .panel-opencodego .ip-bars[data-count="3"] {
   padding-block: 0;
   gap: clamp(3px, 12cqh - 11px, 14px);

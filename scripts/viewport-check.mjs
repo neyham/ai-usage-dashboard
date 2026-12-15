@@ -11,7 +11,10 @@ const port = Number(process.env.UI_TEST_PORT ?? 1432);
 const baseUrl = `http://127.0.0.1:${port}`;
 const artifactDir =
   process.env.UI_ARTIFACT_DIR ?? join(tmpdir(), "ai-usage-dashboard-surface-results");
-const readmeAssetDir = join(root, "docs", "assets");
+const readmeAssetDir =
+  process.env.UPDATE_README_ASSETS === "1"
+    ? join(root, "docs", "assets")
+    : join(artifactDir, "readme-assets");
 
 const viewports = [
   { name: "default", width: 1600, height: 900 },
@@ -1175,7 +1178,7 @@ async function checkEvaFiveHero(browser) {
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await page.locator(".panel-opencodego .ip-bar").count(), 3);
 
-  for (const [width, height] of [[960, 540], [960, 651], [1024, 651], [1160, 752], [1600, 900], [912, 1368]]) {
+  for (const [width, height] of [[390, 844], [960, 540], [960, 651], [1024, 651], [1160, 752], [1600, 900], [912, 1368]]) {
     await page.setViewportSize({ width, height });
     const issues = await inspectLayout(page, { width, height });
     const failures = await page.locator(".panel").evaluateAll((panels) => {
@@ -3002,6 +3005,7 @@ async function launchTestBrowser() {
 }
 
 await mkdir(artifactDir, { recursive: true });
+await mkdir(readmeAssetDir, { recursive: true });
 const server = startServer();
 let browser;
 
