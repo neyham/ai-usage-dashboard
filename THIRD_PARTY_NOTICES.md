@@ -100,8 +100,7 @@ THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## IP Mascot Artwork (Optional IP Skin)
 
-The source code of AI Usage Dashboard is licensed under the MIT License
-(`LICENSE`). The optional IP-skin character illustrations under
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) covers project code and documentation owned by neyham. Prior MIT grants and third-party terms remain in effect. The optional IP-skin character illustrations under
 `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` include
 non-commercial fan-derivative chibi adaptations inspired by the community
 "AI-chan / AI 娘" character designs curated by **ZipZipPipe**
@@ -119,7 +118,7 @@ Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**
   themselves licensed under **CC BY-NC-SA 4.0**. Do not use those derivative
   character illustrations for commercial purposes, paid merchandise, or
   commercial redistribution.
-- **MIT-only / commercial builds:** For strictly MIT-licensed or commercial
+- **Commercial builds:** For commercial
   distributions, use the Classic EVA skin (`artSkin: "ring"`), which contains
   no character artwork, and replace or strip the files under
   `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` with your own

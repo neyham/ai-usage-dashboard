@@ -124,7 +124,7 @@ Windows 安装包目前会添加 **AI Usage Dashboard (Judge Demo)** 开始菜�
 - DeepSeek 面板显示 API balance，不是聊天产品的 token usage。
 - 本项目与 Anthropic、OpenAI、xAI、Cursor、Antigravity、OpenCode、DeepSeek 没有隶属、背书或官方合作关系。
 
-- 源代码采用 **MIT** 协议；可选 IP 皮肤中的二次元角色立绘为基于 **ZipZipPipe** 社区「AI 娘」及上游原作者（含 DeepSeek 鲸鱼娘初设「上善无形」）的非商用二创改编，衍生立绘文件本身亦遵循 **CC BY-NC-SA 4.0** 协议（详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。如需纯 MIT 商用构建，请使用无立绘的经典 EVA 皮肤并在打包前替换或移除 `src/assets/mascots-ip*` 素材。
+- 自本次许可变更起，neyham 拥有权利的项目代码和文档采用 [MIT + NO CLAUDE (MITNC-1.0)](../LICENSE)。此前授予的 MIT 许可和第三方条款继续有效。可选 IP 皮肤中的二次元角色立绘为基于 **ZipZipPipe** 社区「AI 娘」及上游原作者（含 DeepSeek 鲸鱼娘初设「上善无形」）的非商用二创改编，衍生立绘文件本身亦遵循 **CC BY-NC-SA 4.0** 协议（详见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）。如需纯 MIT 商用构建，请使用无立绘的经典 EVA 皮肤并在打包前替换或移除 `src/assets/mascots-ip*` 素材。
 
 源代码构建、provider 配置、刷新与缓存行为等完整技术说明请继续阅读
 [英文 README](../README.md)。

@@ -2,7 +2,7 @@
   "name": "ai-usage-dashboard",
   "private": true,
   "version": "0.10.0",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "description": "Local, cross-platform quota cockpit for Claude Code, Codex, Grok Build, Cursor, Antigravity, OpenCode Go, and DeepSeek API balance",
   "type": "module",
   "repository": {

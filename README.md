@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/neyham/ai-usage-dashboard)](https://github.com/neyham/ai-usage-dashboard/releases/latest)
 [![CI](https://github.com/neyham/ai-usage-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/neyham/ai-usage-dashboard/actions/workflows/ci.yml)
-[![License: MIT (code) / CC BY-NC-SA 4.0 (IP art)](https://img.shields.io/badge/license-MIT%20%2B%20CC%20BY--NC--SA%204.0-blue)](THIRD_PARTY_NOTICES.md)
+[![License: MITNC-1.0 (code) / CC BY-NC-SA 4.0 (IP art)](https://img.shields.io/badge/license-MITNC--1.0%20%2B%20CC%20BY--NC--SA%204.0-blue)](THIRD_PARTY_NOTICES.md)
 
 [简体中文](docs/README.zh-CN.md)
 
@@ -647,7 +647,7 @@ install-screensaver.ps1      Experimental .scr install and safe restoration
 
 ## License
 
-AI Usage Dashboard source code is licensed under the [MIT License](LICENSE).
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) covers project code and documentation owned by neyham. Prior MIT grants and third-party terms remain in effect.
 Embedded font software keeps its separate OFL-1.1 terms, and the optional IP
 character artwork under `src/assets/mascots-ip/` and
 `src/assets/mascots-ip-corner/` is licensed as non-commercial fan-derivative
