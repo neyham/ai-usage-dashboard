@@ -70,7 +70,12 @@ or macOS Gatekeeper may require manual confirmation.
 | OpenCode Go | 5-hour, weekly, and monthly subscription usage with reset times (Go and Go Plus) |
 | DeepSeek | API balance and insufficient-balance state |
 
-- Each provider refreshes independently; one outage does not erase the others.
+- Click a status badge to see the last successful reading, automatic retry or
+  rate-limit deadline, and refresh just that provider (Grok and Cursor share X).
+- API errors get up to three extra attempts after roughly 10, 30 and 120 seconds.
+  A rate limit keeps its own cooldown. After a Codex authentication error the
+  dashboard checks the local credential file's modification time every five
+  seconds and retries when it changes. It never writes Codex credentials.
 - Last-known-good data stays visible and is marked when it may be stale.
 - Grok and Cursor share one **X** toggle in Display Settings. A switched X
   Subscription seat shows one X card; an unswitched seat keeps separate Grok
@@ -355,7 +360,15 @@ and monthly percentages are shown. Go and Go Plus set limits per model, so the
 dashboard does not estimate quota from local cost history, and it cannot tell
 the two plans apart.
 
-Antigravity uses the official `agy` OAuth file at
+On Linux, set `antigravityCredentialsPath` to `agy-file:user@example.org` with
+your actual account email to use the file-backed CLI login. This option requires
+a recent `agy` on PATH with `login --status` and `usage --json`, plus GNU
+`/usr/bin/timeout`. The CLI may renew its own file login. The dashboard keeps
+desktop Secret Service access disabled for these commands and checks the
+account before and after each query. An account switch discards that result.
+This mode reports only the quota windows provided by the CLI.
+
+By default, Antigravity uses the official `agy` OAuth file at
 `~/.gemini/antigravity-cli/antigravity-oauth-token`. Current `agy` builds store
 the same JSON in the OS keyring instead of that file; the dashboard then reads
 the `gemini` / `antigravity` item from macOS Keychain, GNOME Keyring, or

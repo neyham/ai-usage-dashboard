@@ -34,6 +34,8 @@ pub struct CacheState {
     /// Provider-specific Retry-After deadlines, persisted across restarts.
     pub provider_cooldowns: HashMap<String, DateTime<Utc>>,
     pub services: HashMap<String, CachedCard>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity_selector: Option<u64>,
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -47,6 +49,23 @@ pub fn cache_path() -> PathBuf {
 }
 
 impl CacheState {
+    /// Invalidate a previous selection before the first cached summary is emitted.
+    /// Only compare local configuration changes. The CLI verifies the live identity.
+    pub fn select_antigravity(&mut self, selector: &str) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let selector = selector.trim();
+        let tag = (!selector.is_empty()).then(|| {
+            let mut hash = DefaultHasher::new();
+            selector.hash(&mut hash);
+            hash.finish()
+        });
+        if tag != self.antigravity_selector {
+            self.services.remove("antigravity");
+            self.clear_provider_cooldown("antigravity");
+            self.antigravity_selector = tag;
+        }
+    }
+
     pub fn load() -> Self {
         let path = cache_path();
         // Usage and balance are private even without credentials. Tighten files
@@ -111,6 +130,24 @@ fn parse_cache_text(text: &str) -> CacheState {
 #[cfg(test)]
 mod tests {
     use super::parse_cache_text;
+
+    #[test]
+    fn changing_antigravity_selection_invalidates_only_its_cache() {
+        let mut cache = super::CacheState::default();
+        cache.put("codex", serde_json::json!({}));
+        cache.put("antigravity", serde_json::json!({}));
+        cache.select_antigravity("agy-file:user@example.org");
+        assert!(cache.get("antigravity").is_none());
+        cache.put("antigravity", serde_json::json!({}));
+        let text = serde_json::to_string(&cache).unwrap();
+        assert!(!text.contains("user@example.org"));
+        let mut cache = parse_cache_text(&text);
+        cache.select_antigravity("agy-file:user@example.org");
+        assert!(cache.get("antigravity").is_some());
+        cache.select_antigravity("agy-file:other@example.org");
+        assert!(cache.get("antigravity").is_none());
+        assert!(cache.get("codex").is_some());
+    }
 
     #[test]
     fn utf8_bom_prefixed_cache_keeps_state() {

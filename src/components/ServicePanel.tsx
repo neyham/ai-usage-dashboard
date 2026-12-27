@@ -8,6 +8,7 @@ import {
 } from "react";
 import type {
   AntigravityQuotaGroup,
+  CardTiming,
   AntigravityService,
   ClaudeService,
   CodexService,
@@ -327,6 +328,9 @@ export function ServicePanel({
   title,
   code,
   service,
+  timing,
+  busy,
+  onRetry,
   planSize,
   slot,
   placement,
@@ -337,6 +341,9 @@ export function ServicePanel({
   title: string;
   code: string;
   service: AnyService;
+  timing?: CardTiming;
+  busy?: boolean;
+  onRetry?: () => void;
   planSize?: PlanSize;
   slot?: string;
   placement?: GridSlot;
@@ -640,6 +647,10 @@ export function ServicePanel({
           <span className="cooldown">COOLDOWN · {service.cooldownUntilLocal}</span>
         )}
         <StatusChip
+          title={title}
+          timing={timing}
+          busy={busy}
+          onRetry={onRetry}
           status={service.status}
           fromCache={service.fromCache}
           dataMayBeStale={service.dataMayBeStale}

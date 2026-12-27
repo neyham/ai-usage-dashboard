@@ -49,8 +49,8 @@ pub struct Config {
     /// Cursor credentials are always read-only.
     pub cursor_credentials_path: String,
     /// Optional path to Antigravity / `agy` OAuth token file. Empty uses the
-    /// official file, then the OS keyring item `agy` writes. Antigravity
-    /// credentials are always read-only.
+    /// official file, then the OS keyring. On Linux, agy-file:<email> lets
+    /// the official CLI manage its own file login and query quotas.
     pub antigravity_credentials_path: String,
     /// Optional path to OpenCode's `opencode.db` (2.x) or `auth.json` (1.x).
     /// Empty uses OpenCode's data dir, then `OPENCODE_API_KEY`. Read-only.

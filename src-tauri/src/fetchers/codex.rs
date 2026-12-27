@@ -232,6 +232,15 @@ fn read_auth_text(configured: &str) -> anyhow::Result<String> {
     read_file_limited(&auth_path(configured)?)
 }
 
+pub(crate) fn auth_modified(config: &Config) -> Option<std::time::SystemTime> {
+    auth_path(config.codex_auth_path.trim())
+        .ok()?
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()
+}
+
 fn auth_path(configured: &str) -> anyhow::Result<PathBuf> {
     if configured.is_empty() {
         default_auth_path()

@@ -2997,3 +2997,25 @@ body {
     --group-detail: clamp(9px, 2.4cqw, 14px);
   }
 }
+
+button.chip { cursor: pointer; background-color: transparent; }
+button.chip:focus-visible, button.chip:hover { outline: 1px solid currentColor; }
+.card-details {
+  margin: auto;
+  padding: 22px;
+  width: min(92vw, 420px);
+  border: 1px solid #4b8087;
+  border-radius: 8px;
+  background: #101c26;
+  color: #e3f4f4;
+  font: 14px/1.5 var(--mono);
+  text-align: left;
+  white-space: normal;
+}
+.card-details::backdrop { background: #030a12ba; }
+.card-details h2 { margin: 0 0 12px; font-size: 16px; }
+.card-details dt { margin-top: 12px; color: #93acb9; }
+.card-details dd { margin: 0; }
+.card-details form { margin-top: 18px; display: flex; justify-content: flex-end; gap: 10px; }
+.card-details button { font: inherit; padding: 6px 10px; background: #203742; color: #9af8e6; border: 1px solid #477d82; border-radius: 4px; cursor: pointer; }
+.card-details button:disabled { opacity: .55; cursor: default; }

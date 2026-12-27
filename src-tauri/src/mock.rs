@@ -154,6 +154,7 @@ fn error_summary(message: &str, enabled: EnabledProviders) -> UsageSummary {
     services.opencodego.data_may_be_stale = true;
 
     UsageSummary {
+        diagnostics: Default::default(),
         refreshed_at: None,
         status: if enabled.count() == 0 {
             "idle".into()

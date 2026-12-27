@@ -133,8 +133,109 @@ impl From<AuthError> for FetchError {
     }
 }
 
+// Linux: agy-file:<email> uses the official CLI's own refresh and quota logic.
+// Pin file storage on each child, since the desktop keyring may hold a different account.
+#[cfg(target_os = "linux")]
+fn cli_usage(email: &str) -> Result<AntigravityService, FetchError> {
+    let cli = which_command("agy").context("agy not found")?;
+    let run = |args: &[&str]| {
+        Command::new("/usr/bin/timeout")
+            .args(["-k", "2", "18"])
+            .arg(&cli)
+            .args(args)
+            .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")
+            // File selection alone still lets background refresh reach the
+            // desktop Secret Service. Restrict only these CLI subprocesses.
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+            .stdin(Stdio::null())
+            .output()
+            .context("launch agy")
+    };
+    checked_usage(email, run)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn checked_usage(
+    email: &str,
+    run: impl Fn(&[&str]) -> anyhow::Result<std::process::Output>,
+) -> Result<AntigravityService, FetchError> {
+    if !email.contains('@') || email.chars().any(char::is_whitespace) {
+        return Err(FetchError::Auth {
+            message: super::MSG_CREDENTIAL_ERROR,
+        });
+    }
+    let verify = || -> Result<(), FetchError> {
+        let result = run(&["login", "--status"])?;
+        let status = String::from_utf8_lossy(&result.stdout);
+        let err = String::from_utf8_lossy(&result.stderr);
+        if !result.status.success() {
+            if [status.as_ref(), err.as_ref()]
+                .iter()
+                .any(|s| s.contains("not signed in"))
+            {
+                return Err(FetchError::Auth {
+                    message: MSG_LOGIN_REQUIRED,
+                });
+            }
+            return Err(anyhow::anyhow!("agy account check failed").into());
+        }
+        let expected = format!("Signed in as {email} (Google OAuth).");
+        if !status
+            .lines()
+            .chain(err.lines())
+            .any(|line| line.trim().eq_ignore_ascii_case(&expected))
+        {
+            return Err(FetchError::Auth {
+                message: "ACCOUNT MISMATCH",
+            });
+        }
+        Ok(())
+    };
+    verify()?;
+    let output = run(&["usage", "--json"])?;
+    if !output.status.success() {
+        return Err(anyhow::anyhow!("agy usage failed").into());
+    }
+    verify()?;
+    let usage: Value = serde_json::from_slice(&output.stdout).context("parse agy output")?;
+    if usage["status"] != "SUCCESS" || usage["command"]["name"] != "usage" {
+        return Err(anyhow::anyhow!("agy usage did not succeed").into());
+    }
+    let groups = usage
+        .pointer("/command/data/groups")
+        .and_then(Value::as_array)
+        .context("agy quota groups missing")?;
+    let mut summary = Vec::new();
+    for group in groups {
+        let mut buckets = Vec::new();
+        for bucket in group["buckets"].as_array().into_iter().flatten() {
+            let Some(remaining) = bucket["remaining_fraction"].as_f64() else {
+                continue;
+            };
+            if !(0.0..=1.0).contains(&remaining) {
+                return Err(anyhow::anyhow!("invalid agy remaining fraction").into());
+            }
+            buckets.push(serde_json::json!({
+                "bucketId": bucket["id"], "window": bucket["window"],
+                "remainingFraction": remaining, "resetTime": bucket["reset_time"],
+            }));
+        }
+        summary.push(serde_json::json!({"displayName": group["name"], "buckets": buckets}));
+    }
+    Ok(parse_usage(
+        &serde_json::json!({"groups":summary}).to_string(),
+    )?)
+}
+
 pub async fn fetch(config: &Config, client: &Client) -> Result<AntigravityService, FetchError> {
     let configured = config.antigravity_credentials_path.trim().to_string();
+    #[cfg(target_os = "linux")]
+    if let Some(email) = configured.strip_prefix("agy-file:") {
+        let email = email.to_owned();
+        return tokio::task::spawn_blocking(move || cli_usage(&email))
+            .await
+            .context("agy quota task")?;
+    }
     let mut auth = match read_auth(configured).await {
         Ok(AuthState::Active(auth)) => auth,
         Ok(AuthState::Expired) => {
@@ -1594,6 +1695,78 @@ mod tests {
         parse_plan, parse_usage, quota_user_agent, AuthError, AuthState,
     };
     use chrono::{Duration, Utc};
+
+    fn cli_response(body: &str) -> anyhow::Result<std::process::Output> {
+        Ok(std::process::Output {
+            status: std::process::ExitStatus::default(),
+            stdout: body.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+
+    const SIGNED_IN: &str = "Signed in as user@example.org (Google OAuth).";
+    const CLI_USAGE: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+        {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2030-01-01T10:00:00Z"}]},
+        {"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0}]}
+    ]}}}"#;
+
+    #[test]
+    fn cli_reads_real_windows_and_preserves_missing_limits() {
+        let service = super::checked_usage("user@example.org", |args| {
+            cli_response(if args[0] == "login" {
+                SIGNED_IN
+            } else {
+                CLI_USAGE
+            })
+        })
+        .unwrap();
+        assert_eq!(service.five_hour_percent, Some(25.0));
+        assert!(service.five_hour_reset_local.is_some());
+        assert_eq!(service.seven_day_percent, None);
+        assert_eq!(service.claude_seven_day_percent, Some(100.0));
+        assert!(!service.from_cache);
+    }
+
+    #[test]
+    fn cli_rejects_wrong_account_before_and_after_usage() {
+        for changed_at in [0, 2] {
+            let count = std::cell::Cell::new(0);
+            let result = super::checked_usage("user@example.org", |args| {
+                let n = count.get();
+                count.set(n + 1);
+                cli_response(if n == changed_at {
+                    "Signed in as other@example.org (Google OAuth)."
+                } else if args[0] == "usage" {
+                    CLI_USAGE
+                } else {
+                    SIGNED_IN
+                })
+            });
+            assert!(matches!(
+                result,
+                Err(super::FetchError::Auth {
+                    message: "ACCOUNT MISMATCH"
+                })
+            ));
+            assert_eq!(count.get(), changed_at + 1);
+        }
+    }
+
+    #[test]
+    fn cli_rejects_invalid_quota_payloads() {
+        for body in [
+            CLI_USAGE.replace("0.75", "1.5"),
+            CLI_USAGE.replace("SUCCESS", "ERROR"),
+            "{}".into(),
+        ] {
+            assert!(
+                super::checked_usage("user@example.org", |args| cli_response(
+                    if args[0] == "login" { SIGNED_IN } else { &body }
+                ))
+                .is_err()
+            );
+        }
+    }
 
     #[test]
     fn parse_usage_reads_gemini_windows_from_remaining_fraction() {

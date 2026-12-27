@@ -121,7 +121,7 @@ export default function App() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (provider?: ProviderKind) => {
     if (refreshPendingRef.current) return;
 
     refreshPendingRef.current = true;
@@ -135,7 +135,7 @@ export default function App() {
     }, REFRESH_TIMEOUT_MS);
 
     try {
-      const started = await invoke<boolean>("refresh_now");
+      const started = await invoke<boolean>("refresh_now", { provider: provider ?? null });
       if (!started) finishRefresh();
     } catch (err) {
       console.error("refresh_now failed", err);
@@ -266,6 +266,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (event.key === "Escape" && settingsOpen) {
         // The dialog owns Escape so it can keep itself mounted while saving.
         return;
@@ -467,6 +468,9 @@ export default function App() {
               kind={kind}
               title={kind === "grok" && summary.services.grok.unified ? "X" : PANEL_META[kind].title}
               code={PANEL_META[kind].code}
+              timing={summary.diagnostics?.[kind]}
+              busy={displayStatus === "refreshing"}
+              onRetry={launchMode === "screensaver" ? undefined : () => void refresh(kind)}
               service={summary.services[kind] ?? EMPTY.services[kind]!}
               planSize={panelLayout.sizes[kind]}
               slot={panelLayout.slots[kind]}
@@ -490,7 +494,7 @@ export default function App() {
           status={displayStatus}
           errorMessage={uiError}
           judgeDemo={judgeDemo}
-          onRefresh={refresh}
+          onRefresh={() => void refresh()}
           onSettings={launchMode === "screensaver" ? undefined : openSettings}
         />
       </div>

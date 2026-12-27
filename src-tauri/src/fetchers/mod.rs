@@ -419,6 +419,7 @@ pub fn summary_from_cache(cache: &CacheState, enabled: EnabledProviders) -> Usag
         || (enabled.opencodego && cache.get("opencodego").is_some());
 
     UsageSummary {
+        diagnostics: Default::default(),
         refreshed_at: any
             .then_some(cache.updated_at)
             .flatten()
@@ -743,6 +744,7 @@ pub(crate) fn assemble(
     };
 
     UsageSummary {
+        diagnostics: Default::default(),
         refreshed_at: Some(Utc::now().to_rfc3339()),
         status: status.into(),
         enabled_providers: enabled,

@@ -8,6 +8,7 @@ mod fetchers;
 mod fs_util;
 mod mock;
 mod models;
+mod recovery;
 mod secrets;
 mod util;
 
@@ -30,6 +31,8 @@ pub struct AppState {
     cache: Mutex<CacheState>,
     refreshing: Mutex<bool>,
     refresh_pending: Mutex<bool>,
+    recovery: Mutex<recovery::Recovery>,
+    recovery_changed: Notify,
     refresh_schedule_changed: Notify,
 }
 
@@ -109,12 +112,23 @@ async fn get_summary(state: State<'_, AppState>) -> Result<UsageSummary, String>
 
 /// Kick a refresh in the background; the result arrives via the `summary` event.
 #[tauri::command]
-async fn refresh_now(app: AppHandle) -> Result<bool, String> {
+async fn refresh_now(app: AppHandle, provider: Option<String>) -> Result<bool, String> {
+    if let Some(key) = provider.as_deref() {
+        let enabled = app
+            .state::<AppState>()
+            .config
+            .lock()
+            .await
+            .enabled_providers;
+        if recovery::scope(enabled, key).count() == 0 {
+            return Ok(false);
+        }
+    }
     if !try_begin_refresh(&app).await {
         return Ok(false);
     }
     tauri::async_runtime::spawn(async move {
-        run_refresh(&app).await;
+        run_scoped_refresh(&app, provider.as_deref()).await;
     });
     Ok(true)
 }
@@ -451,6 +465,10 @@ async fn try_begin_refresh(app: &AppHandle) -> bool {
 }
 
 async fn run_refresh(app: &AppHandle) {
+    run_scoped_refresh(app, None).await;
+}
+
+async fn run_scoped_refresh(app: &AppHandle, mut provider: Option<&str>) {
     loop {
         let refresh_flag = RefreshFlagGuard::new(app);
         let state = app.state::<AppState>();
@@ -467,7 +485,28 @@ async fn run_refresh(app: &AppHandle) {
             // Do not hold the shared cache lock across provider network calls.
             // Settings can render a last-known snapshot while this refresh runs.
             let mut working_cache = state.cache.lock().await.clone();
-            let s = fetchers::collect_summary(&config, &mut working_cache).await;
+            let mut request = config.clone();
+            if let Some(key) = provider {
+                request.enabled_providers = recovery::scope(config.enabled_providers, key);
+            }
+            let selected = request.enabled_providers;
+            let stamp = selected
+                .codex
+                .then(|| fetchers::codex::auth_modified(&config))
+                .flatten();
+            let mut s = fetchers::collect_summary(&request, &mut working_cache).await;
+            if provider.is_some() {
+                let previous = state.summary.lock().await.services.clone();
+                s = recovery::merge(previous, s.services, selected, config.enabled_providers);
+            }
+            state.recovery.lock().await.record(
+                &mut s,
+                selected,
+                &working_cache,
+                stamp,
+                chrono::Utc::now(),
+            );
+            state.recovery_changed.notify_one();
             if config.enabled_providers.count() > 0 {
                 if let Err(err) = working_cache.save() {
                     eprintln!("failed to persist dashboard cache: {err}");
@@ -496,6 +535,7 @@ async fn run_refresh(app: &AppHandle) {
 
         refresh_flag.release().await;
 
+        provider = None; // Pending settings changes always require a full refresh.
         if !begin_pending_refresh(app).await {
             break;
         }
@@ -549,6 +589,35 @@ fn config_error_summary(enabled: EnabledProviders) -> UsageSummary {
     summary
 }
 
+// Independent of the regular timer so a sick provider cannot starve healthy ones.
+async fn recover(app: AppHandle) {
+    let state = app.state::<AppState>();
+    loop {
+        if !state.recovery.lock().await.pending() {
+            state.recovery_changed.notified().await;
+            continue;
+        }
+        tokio::time::sleep(StdDuration::from_secs(5)).await;
+        let config = state.config.lock().await.clone();
+        let mut r = state.recovery.lock().await;
+        let modified = if r.watch.is_some() && config.enabled_providers.codex {
+            fetchers::codex::auth_modified(&config)
+        } else {
+            None
+        };
+        if let Some(key) = r.ready(chrono::Utc::now(), modified) {
+            if recovery::scope(config.enabled_providers, key).count() == 0 {
+                *r = recovery::Recovery::default();
+                continue;
+            }
+            if try_begin_refresh(&app).await {
+                drop(r);
+                run_scoped_refresh(&app, Some(key)).await;
+            }
+        }
+    }
+}
+
 async fn do_refresh(app: &AppHandle) {
     if try_begin_refresh(app).await {
         run_refresh(app).await;
@@ -584,11 +653,12 @@ pub fn run() {
         return;
     }
 
-    let (mut config, cache) = if options.judge_demo {
+    let (mut config, mut cache) = if options.judge_demo {
         (Config::default(), CacheState::default())
     } else {
         (config::load_or_create(), CacheState::load())
     };
+    cache.select_antigravity(&config.antigravity_credentials_path);
     let initial = if options.judge_demo {
         config.enabled_providers = config::load_judge_demo_selection();
         config.mock_mode = "normal".into();
@@ -611,6 +681,8 @@ pub fn run() {
             cache: Mutex::new(cache),
             refreshing: Mutex::new(false),
             refresh_pending: Mutex::new(false),
+            recovery: Mutex::default(),
+            recovery_changed: Notify::new(),
             refresh_schedule_changed: Notify::new(),
         })
         .invoke_handler(tauri::generate_handler![
@@ -641,6 +713,7 @@ pub fn run() {
             }
 
             let handle = app.handle().clone();
+            tauri::async_runtime::spawn(recover(app.handle().clone()));
             // Background refresh loop: refresh immediately, then wait using the
             // current settings. A low-power toggle reschedules the wait without
             // forcing an extra provider request.

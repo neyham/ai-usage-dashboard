@@ -392,6 +392,8 @@ pub struct UsageSummary {
     pub status: String,
     pub enabled_providers: EnabledProviders,
     pub services: Services,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub diagnostics: std::collections::HashMap<String, CardTiming>,
 }
 
 impl UsageSummary {
@@ -402,6 +404,16 @@ impl UsageSummary {
             status: "idle".into(),
             enabled_providers: EnabledProviders::default(),
             services: Services::default(),
+            diagnostics: Default::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardTiming {
+    pub last_success: Option<String>,
+    pub retry_at: Option<String>,
+    pub cooldown_until: Option<String>,
+    pub watching_auth: bool,
 }

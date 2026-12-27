@@ -135,7 +135,15 @@ export interface Services {
   opencodego?: OpenCodeGoService;
 }
 
+export interface CardTiming {
+  lastSuccess: string | null;
+  retryAt: string | null;
+  cooldownUntil: string | null;
+  watchingAuth: boolean;
+}
+
 export interface UsageSummary {
+  diagnostics?: Partial<Record<keyof Services, CardTiming>>;
   refreshedAt: string | null;
   status: SummaryStatus;
   enabledProviders: EnabledProviders;
