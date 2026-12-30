@@ -1,0 +1,327 @@
+.wire {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.55em;
+  height: var(--corner);
+  font: 700 clamp(13px, 1.7vh, 19px)/1.3 var(--body);
+}
+#app:has(nav, .fault) .wire {
+  display: none;
+}
+.headline small {
+  font: 700 0.92em var(--mono);
+  color: #c7c3be;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.headline,
+.pause,
+.pager,
+.pager button,
+.credit,
+.newsHead,
+.closeNews {
+  display: flex;
+  align-items: center;
+}
+.headline {
+  height: 100%;
+  gap: 1em;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.newsMark {
+  display: block;
+  width: clamp(80px, 7.2vw, 122px);
+  flex: none;
+}
+.newsMark svg {
+  width: 100%;
+  height: auto;
+}
+.storyName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: newsCut 0.22s ease-out;
+}
+.headline small {
+  margin-left: auto;
+  font-size: 0.83em;
+  color: #b4afb2;
+}
+.headline:hover .storyName,
+.pause:hover {
+  color: var(--mark);
+}
+.pause {
+  margin-left: -1em;
+  height: 100%;
+  width: 40px;
+  justify-content: center;
+  color: #c7c3be;
+}
+.pause svg {
+  width: 1.1em;
+  height: 1.1em;
+  fill: currentColor;
+}
+@keyframes newsCut {
+  from {
+    opacity: 0;
+    transform: translateY(5px) skew(-5deg);
+  }
+}
+@media (max-width: 810px) {
+  .day b,
+  .headline small {
+    display: none;
+  }
+  .wire {
+    gap: 0.95em;
+  }
+  .headline {
+    gap: 0.7em;
+  }
+}
+dialog.briefing {
+  --paper: color-mix(in srgb, var(--mark) 13%, #fffdf9);
+  --print: color-mix(in srgb, var(--mark) 55%, var(--ink));
+
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  width: min(94vw, 1080px);
+  max-width: 100%;
+  padding: 0;
+  overflow: visible;
+  font: 500 clamp(15px, 1.24vw, 19px)/1.7 var(--body);
+}
+.briefing::backdrop {
+  background: #08070cbb;
+}
+.briefing[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: newsCut 0.2s ease-out;
+}
+.reporter {
+  position: relative;
+  flex: 0 0 29%;
+  height: min(43vw, 52vh, 465px);
+  isolation: isolate;
+  pointer-events: none;
+}
+.reporter:before {
+  content: "";
+  position: absolute;
+  inset: 8% -12% 6% 0;
+  background:
+    radial-gradient(#510a2044 21%, transparent 25%) 0 0/7px 7px,
+    var(--mark);
+  clip-path: polygon(9% 10%, 100% 0, 94% 88%, 0 100%);
+}
+.reporter img {
+  position: absolute;
+  width: 107%;
+  height: 104%;
+  top: -3%;
+  left: -8%;
+  object-fit: contain;
+  transform: rotate(-7deg);
+  filter: drop-shadow(4px 6px var(--ink));
+}
+.reporter[data-host="claude"] img {
+  height: 110%;
+  top: -7%;
+  transform: rotate(-3deg);
+}
+.reporter[data-host="deepseek"] img {
+  width: 110%;
+  left: -13%;
+  transform: rotate(-4deg);
+}
+.reporter[data-host="grok"] img {
+  width: 113%;
+  left: -14%;
+  transform: rotate(-4deg);
+}
+.reporter[data-host="opencodego"] img {
+  transform: rotate(-3deg);
+}
+.reporter span {
+  position: absolute;
+  left: 1%;
+  bottom: 1%;
+  font: 400 clamp(22px, 2.65vw, 38px)/1 var(--type);
+  background: var(--ink);
+  padding: 0.15em 0.48em;
+  color: var(--white);
+  text-transform: uppercase;
+  transform: rotate(-6deg) skew(-12deg);
+  box-shadow: 4px 4px var(--mark);
+}
+.bubble {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: 68%;
+  min-width: 0;
+  padding: 0 clamp(18px, 2.5vw, 36px);
+  max-height: 80dvh;
+  background: var(--paper);
+  border: 5px solid var(--ink);
+  box-shadow:
+    0 0 0 3px var(--white),
+    9px 10px 0 2px var(--mark);
+}
+.bubble:before,
+.bubble:after {
+  content: "";
+  position: absolute;
+  top: 44%;
+  right: 100%;
+  width: clamp(35px, 5vw, 78px);
+  height: clamp(36px, 5vw, 74px);
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 18%, 100% 100%);
+}
+.bubble:after {
+  right: calc(100% - 1px);
+  width: clamp(24px, 3.6vw, 59px);
+  height: clamp(24px, 3.6vw, 59px);
+  top: calc(44% + 8px);
+  background: var(--paper);
+}
+.newsHead {
+  flex: none;
+  height: clamp(49px, 7.8vh, 78px);
+  gap: 1em;
+  font: 700 0.82em var(--mono);
+}
+.newsHead .newsMark {
+  width: clamp(84px, 7.65vw, 116px);
+}
+.closeNews {
+  margin-left: auto;
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  transform: skew(-9deg);
+  background: var(--ink);
+  color: var(--white);
+}
+.closeNews:hover {
+  background: var(--print);
+}
+.copy {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--print) transparent;
+  scrollbar-width: thin;
+  padding: 0.35em 1em 0.45em 0;
+  margin-right: -1em;
+  overflow-wrap: anywhere;
+}
+.copy:focus-visible {
+  outline: 2px solid var(--print);
+  outline-offset: 2px;
+}
+.copy h2 {
+  font: 900 clamp(21px, 2.15vw, 34px)/1.28 var(--body);
+  text-wrap: balance;
+  letter-spacing: -0.03em;
+  transform: none;
+  text-transform: none;
+}
+.credit {
+  gap: 0.85em;
+  flex-wrap: wrap;
+  margin: 0.85em 0 1em;
+  font: 700 0.8em/1.4 var(--mono);
+  color: #575158;
+}
+.credit strong {
+  color: var(--print);
+}
+.copy p {
+  margin: 0.8em 0;
+  font-weight: 400;
+  line-height: 1.75;
+  color: #201d24;
+  white-space: pre-line;
+}
+.pager {
+  gap: 1em;
+  flex: none;
+  min-height: clamp(54px, 8vh, 82px);
+  margin-top: 0.6em;
+  border-top: 2px solid var(--ink);
+  font: 800 0.9em var(--body);
+}
+.pager span {
+  font: 400 1.45em var(--type);
+  margin-right: auto;
+}
+.pager i {
+  font-size: 0.75em;
+  color: #695f63;
+  font-style: normal;
+}
+.pager button {
+  justify-content: center;
+  gap: 0.4em;
+  min-height: 40px;
+}
+.pager button:last-child {
+  background: var(--ink);
+  color: var(--white);
+  padding: 0 1em;
+  transform: skew(-9deg);
+}
+.pager svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.pager button:hover {
+  color: var(--print);
+}
+.pager button:last-child:hover {
+  background: var(--print);
+  color: var(--white);
+}
+@media (max-width: 760px) {
+  .reporter {
+    flex-basis: 23%;
+    height: 32vw;
+  }
+  .reporter span {
+    font-size: 17px;
+  }
+  .bubble {
+    width: 74%;
+  }
+  .newsHead,
+  .pager {
+    gap: 0.85em;
+  }
+}
+@media (max-width: 540px) {
+  .reporter,
+  .bubble:before,
+  .bubble:after {
+    display: none;
+  }
+  .bubble {
+    width: 94%;
+  }
+}
+#app .storyName,
+#app .briefing[open] {
+  animation-play-state: running !important;
+}

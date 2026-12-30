@@ -1,117 +1,194 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type {
-  EnabledProviders,
-  LaunchMode,
-  SummaryStatus,
-  UsageSummary,
-  WindowMode,
-} from "./types";
-import { ClockHeader } from "./components/ClockHeader";
-import { ServicePanel } from "./components/ServicePanel";
-import { SystemStrip } from "./components/SystemStrip";
-import { SideRail } from "./components/SideRail";
-import { TelemetryBar } from "./components/TelemetryBar";
-import { ProviderSettings } from "./components/ProviderSettings";
-import { normalizeArtSkin, type ArtSkin } from "./ipTheme";
-import {
-  computePanelLayout,
-  enabledProviderList,
-  shownProviders,
-  topBarCovers,
-  livePlanOf,
-  loadStoredPlanSizes,
-  mergeStoredPlanSizes,
-  resolveSize,
-  saveStoredPlanSizes,
-  type PlanSize,
-  type ProviderKind,
-  type StoredPlanSizes,
-} from "./planLayout";
+import { Ellipsis, Columns2, LayoutGrid, Radar as RadarIcon, Settings as Gear, X } from "lucide-react";
+import type { UsageSummary, LaunchMode, WindowMode, EnabledProviders } from "./types";
+import { card, localDay, visible, type Provider, type Labels } from "./cards";
+import { useRadar, Radar } from "./Radar";
+import { Panel, Details } from "./Panel";
+import { Settings } from "./Settings";
+import { News } from "./News";
 
+const empty = { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false };
 const EMPTY: UsageSummary = {
   refreshedAt: null,
   status: "idle",
-  enabledProviders: {
-    codex: true,
-    claude: true,
-    deepseek: true,
-    grok: false,
-    cursor: false,
-    antigravity: false,
-    opencodego: false,
-  },
+  enabledProviders: { codex: true, claude: true, deepseek: true, grok: false, cursor: false, antigravity: false },
   services: {
-    codex: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    claude: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    deepseek: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    grok: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    cursor: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    antigravity: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
-    opencodego: { status: "AWAITING DATA", fromCache: false, dataMayBeStale: false },
+    codex: empty,
+    claude: empty,
+    deepseek: empty,
+    grok: empty,
+    cursor: empty,
+    antigravity: empty,
+    opencodego: empty,
   },
 };
-
-const PANEL_META: Record<ProviderKind, { title: string; code: string }> = {
-  codex: { title: "CODEX", code: "SYS-01" },
-  claude: { title: "CLAUDE", code: "SYS-02" },
-  deepseek: { title: "DEEPSEEK", code: "SYS-03" },
-  grok: { title: "GROK", code: "SYS-04" },
-  cursor: { title: "CURSOR", code: "SYS-05" },
-  antigravity: { title: "ANTIGRAVITY", code: "SYS-06" },
-  opencodego: { title: "OPENCODE GO", code: "SYS-07" },
-};
-
-const REFRESH_TIMEOUT_MS = 180_000;
-const LINK_LABEL: Record<SummaryStatus, string> = {
-  idle: "LINK STANDBY",
-  ok: "MAGI-LINK ACTIVE",
-  refreshing: "LINK SYNCHRONIZING",
-  partial: "LINK DEGRADED",
-  error: "LINK UNAVAILABLE",
-};
-
-function isLaunchMode(value: string): value is LaunchMode {
-  return value === "normal" || value === "fullscreen" || value === "screensaver";
+export interface Preferences {
+  windowMode: WindowMode;
+  lowPowerMode: boolean;
+  deepseekKeySaved: boolean;
+  enabledProviders: EnabledProviders;
 }
-
+function Modal({
+  title,
+  children,
+  close,
+  busy,
+}: {
+  title: ReactNode;
+  children: ReactNode;
+  close: () => void;
+  busy: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <div className="cap">
+        <h2 id="title">{title}</h2>
+        <button aria-label="Close" disabled={busy} onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="body">{children}</div>
+    </dialog>
+  );
+}
+function read(name: string) {
+  try {
+    return localStorage.getItem("encore." + name);
+  } catch {
+    return null;
+  }
+}
+function remember(name: string, value: string) {
+  try {
+    localStorage.setItem("encore." + name, value);
+  } catch {
+    /* private browsing */
+  }
+}
 export default function App() {
-  const [summary, setSummary] = useState<UsageSummary>(EMPTY);
+  const [summary, setSummary] = useState(EMPTY);
   const [launchMode, setLaunchMode] = useState<LaunchMode>("normal");
   const [lowPowerMode, setLowPowerMode] = useState(false);
-  const [artSkin, setArtSkin] = useState<ArtSkin>("ip");
+  const [judgeDemo, setJudgeDemo] = useState(false);
   const [deepseekKeySaved, setDeepseekKeySaved] = useState(false);
-  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const [ready, setReady] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [uiError, setUiError] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [judgeDemo, setJudgeDemo] = useState(false);
-  const [storedPlanSizes, setStoredPlanSizes] = useState<StoredPlanSizes>(() =>
-    typeof localStorage === "undefined" ? {} : loadStoredPlanSizes(false),
-  );
-  const refreshPendingRef = useRef(false);
-  const refreshTimerRef = useRef<number | null>(null);
-  const settingsReturnFocusRef = useRef<HTMLElement | null>(null);
+  const refreshPendingRef = useRef(false),
+    refreshTimerRef = useRef<number | null>(null);
+  const [language, setLanguage] = useState(() => read("language") || "auto");
+  const [view, setView] = useState(() => (read("view") === "grid" ? "grid" : "focus"));
+  const [selected, select] = useState<Provider>("codex");
+  const [modal, show] = useState<"settings" | "radar" | "details" | "news" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [radarStart, start] = useState<Provider>("codex");
+  const [news, setNews] = useState(() => read("news") !== "off");
+  const [tools, toggle] = useState(false);
+  const corner = useRef<HTMLDivElement>(null);
+  const clock = useRef<HTMLButtonElement>(null);
+  const [now, tick] = useState(() => new Date());
+  const [hidden, hide] = useState(document.hidden);
+  const chinese = language === "zh" || (language === "auto" && /^zh/i.test(navigator.language));
+  const t: Labels = (zh, en) => (chinese ? zh : en);
+  const events = useRadar(now);
+  const next = events.find((e) => e.kind === "scheduled");
+  const enabled = visible(summary);
+  const focus = enabled.includes(selected) ? selected : enabled[0];
+  const grid = view === "grid";
+  const screensaver = launchMode === "screensaver";
 
-  const openSettings = useCallback(() => {
-    const active = document.activeElement;
-    settingsReturnFocusRef.current = active instanceof HTMLElement ? active : null;
-    setSettingsOpen(true);
+  const activate = (p: Provider) => {
+    select(p);
+    setView("focus");
+  };
+  const openRadar = (p: Provider) => {
+    start(p);
+    show("radar");
+  };
+  useEffect(() => {
+    remember("view", view);
+  }, [view]);
+  useEffect(() => {
+    document.documentElement.lang = chinese ? "zh-CN" : "en";
+  }, [chinese]);
+  useEffect(() => {
+    let timer: number;
+    const update = () => {
+      window.clearTimeout(timer);
+      hide(document.hidden);
+      const date = new Date();
+      tick(date);
+      if (!document.hidden) timer = window.setTimeout(update, 60000 - (date.getTime() % 60000));
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
   }, []);
-
-  const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
-    window.requestAnimationFrame(() => {
-      const previous = settingsReturnFocusRef.current;
-      if (previous?.isConnected) {
-        previous.focus();
-      } else {
-        document.querySelector<HTMLButtonElement>(".tm-settings")?.focus();
+  useEffect(() => {
+    if (!tools) return;
+    const dismiss = (event: Event) => {
+      if (!corner.current?.contains(event.target as Node)) toggle(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [tools]);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      invoke<LaunchMode>("launch_mode"),
+      invoke<boolean>("judge_demo"),
+      invoke<boolean>("low_power_mode"),
+      invoke<boolean>("deepseek_key_saved"),
+    ])
+      .then(([mode, demo, power, key]) => {
+        if (!active) return;
+        setLaunchMode(mode);
+        setJudgeDemo(demo);
+        setLowPowerMode(power);
+        setDeepseekKeySaved(key);
+        setReady(true);
+      })
+      .catch(() => {
+        if (active) setUiError("SETTINGS OFFLINE");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    const move = (e: KeyboardEvent) => {
+      if (tools || modal || screensaver || !enabled.length || e.altKey || e.ctrlKey || e.metaKey) return;
+      const delta = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+      if (delta) {
+        e.preventDefault();
+        activate(enabled[(enabled.indexOf(focus) + delta + enabled.length) % enabled.length]);
       }
-    });
-  }, []);
-
+    };
+    window.addEventListener("keydown", move);
+    return () => window.removeEventListener("keydown", move);
+  }, [enabled, focus, modal, screensaver, tools]);
   const finishRefresh = useCallback(() => {
     refreshPendingRef.current = false;
     setIsRefreshing(false);
@@ -121,28 +198,31 @@ export default function App() {
     }
   }, []);
 
-  const refresh = useCallback(async (provider?: ProviderKind) => {
-    if (refreshPendingRef.current) return;
+  const refresh = useCallback(
+    async (provider?: Provider) => {
+      if (refreshPendingRef.current) return;
 
-    refreshPendingRef.current = true;
-    setIsRefreshing(true);
-    setUiError(null);
-    refreshTimerRef.current = window.setTimeout(() => {
-      refreshPendingRef.current = false;
-      refreshTimerRef.current = null;
-      setIsRefreshing(false);
-      setUiError("REFRESH TIMED OUT");
-    }, REFRESH_TIMEOUT_MS);
+      refreshPendingRef.current = true;
+      setIsRefreshing(true);
+      setUiError(null);
+      refreshTimerRef.current = window.setTimeout(() => {
+        refreshPendingRef.current = false;
+        refreshTimerRef.current = null;
+        setIsRefreshing(false);
+        setUiError("REFRESH TIMED OUT");
+      }, 180_000);
 
-    try {
-      const started = await invoke<boolean>("refresh_now", { provider: provider ?? null });
-      if (!started) finishRefresh();
-    } catch (err) {
-      console.error("refresh_now failed", err);
-      finishRefresh();
-      setUiError("REFRESH COMMAND FAILED");
-    }
-  }, [finishRefresh]);
+      try {
+        const started = await invoke<boolean>("refresh_now", { provider: provider ?? null });
+        if (!started) finishRefresh();
+      } catch (err) {
+        console.error("refresh_now failed", err);
+        finishRefresh();
+        setUiError("REFRESH COMMAND FAILED");
+      }
+    },
+    [finishRefresh],
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -195,80 +275,11 @@ export default function App() {
   }, [finishRefresh]);
 
   useEffect(() => {
-    let disposed = false;
-    invoke<string>("launch_mode")
-      .then((mode) => {
-        if (!disposed && isLaunchMode(mode)) setLaunchMode(mode);
-      })
-      .catch((err) => console.error("launch_mode failed", err));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-    invoke<boolean>("low_power_mode")
-      .then((enabled) => {
-        if (!disposed) setLowPowerMode(enabled);
-      })
-      .catch((err) => console.error("low_power_mode failed", err));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-    invoke<string>("art_skin")
-      .then((skin) => {
-        if (!disposed) setArtSkin(normalizeArtSkin(skin));
-      })
-      .catch((err) => console.error("art_skin failed", err));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-    invoke<boolean>("deepseek_key_saved")
-      .then((saved) => {
-        if (!disposed) setDeepseekKeySaved(saved);
-      })
-      .catch((err) => console.error("deepseek_key_saved failed", err));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    const onVisibilityChange = () => setPageVisible(!document.hidden);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-    invoke<boolean>("judge_demo")
-      .then((enabled) => {
-        if (!disposed) setJudgeDemo(enabled);
-      })
-      .catch((err) => console.error("judge_demo failed", err));
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    setStoredPlanSizes(loadStoredPlanSizes(judgeDemo));
-  }, [judgeDemo]);
-
-  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
-      if (event.key === "Escape" && settingsOpen) {
-        // The dialog owns Escape so it can keep itself mounted while saving.
+      if (event.key === "Escape" && tools) {
+        toggle(false);
+        clock.current?.focus();
         return;
       }
       if (event.key === "Escape" && launchMode !== "normal") {
@@ -283,7 +294,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [launchMode, refresh, settingsOpen]);
+  }, [launchMode, refresh, tools]);
 
   // Screensaver mode: exit on any real input after a short arming delay.
   useEffect(() => {
@@ -305,8 +316,7 @@ export default function App() {
         origin = { x: event.screenX, y: event.screenY };
         return;
       }
-      const distance =
-        Math.abs(event.screenX - origin.x) + Math.abs(event.screenY - origin.y);
+      const distance = Math.abs(event.screenX - origin.x) + Math.abs(event.screenY - origin.y);
       if (distance > 8) quit();
     };
     const onAnyInput = (event: Event) => {
@@ -329,186 +339,159 @@ export default function App() {
     };
   }, [launchMode]);
 
-  const refreshedLabel = summary.refreshedAt
-    ? new Date(summary.refreshedAt).toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "--:--";
-
-  const displayStatus: SummaryStatus = isRefreshing
-    ? "refreshing"
-    : uiError
-      ? "error"
-      : summary.status;
-  const linkLabel =
-    artSkin === "ip" && displayStatus === "ok"
-      ? "LINK ACTIVE"
-      : (LINK_LABEL[displayStatus] ?? LINK_LABEL.error);
-  const enabledKinds = useMemo(
-    () => enabledProviderList(summary.enabledProviders, summary.services),
-    [summary.enabledProviders, summary.services],
+  const time = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const today = localDay(now);
+  const date = today.slice(5).replace("-", ".");
+  const weekday = now.toLocaleDateString(chinese ? "zh-CN" : "en-US", { weekday: "short" });
+  const dateLabel = (
+    <span className="day">
+      {date} <b>{weekday}</b>
+    </span>
   );
-  const enabledCount = enabledKinds.length;
-  const panelLayout = useMemo(() => {
-    const sizes = {} as Record<ProviderKind, PlanSize>;
-    const plans: Partial<Record<ProviderKind, string>> = {};
-    const updates: StoredPlanSizes = {};
-    for (const kind of enabledKinds) {
-      const livePlan = livePlanOf(kind, summary.services);
-      const resolved = resolveSize(kind, livePlan, storedPlanSizes);
-      sizes[kind] = resolved.size;
-      plans[kind] = livePlan ?? storedPlanSizes[kind]?.plan ?? undefined;
-      if (resolved.next) {
-        updates[kind] = resolved.next;
-      }
-    }
-    const layout = computePanelLayout(enabledKinds, sizes, plans);
-    return {
-      sizes,
-      updates,
-      ...layout,
-      covers: topBarCovers(enabledKinds, layout.mode, layout.slots),
-    };
-  }, [enabledKinds, storedPlanSizes, summary.services]);
-
-  useEffect(() => {
-    if (Object.keys(panelLayout.updates).length === 0) {
-      return;
-    }
-    const next = mergeStoredPlanSizes(storedPlanSizes, panelLayout.updates);
-    saveStoredPlanSizes(judgeDemo, next);
-    setStoredPlanSizes(next);
-  }, [judgeDemo, panelLayout.updates, storedPlanSizes]);
-
-  const saveSettings = useCallback(
-    async (
-      enabledProviders?: EnabledProviders,
-      nextWindowMode?: WindowMode,
-      deepseekApiKey?: string,
-      nextLowPowerMode?: boolean,
-      nextArtSkin?: ArtSkin,
-      clearDeepseekApiKey?: boolean,
-    ) => {
-      try {
-        const args: {
-          enabledProviders: EnabledProviders | null;
-          windowMode: WindowMode | null;
-          deepseekApiKey: string | null;
-          lowPowerMode?: boolean;
-          artSkin?: ArtSkin;
-          clearDeepseekApiKey?: boolean;
-        } = {
-          enabledProviders: enabledProviders ?? null,
-          windowMode: nextWindowMode ?? null,
-          deepseekApiKey: deepseekApiKey ?? null,
-        };
-        if (nextLowPowerMode !== undefined) args.lowPowerMode = nextLowPowerMode;
-        if (nextArtSkin !== undefined) args.artSkin = nextArtSkin;
-        if (clearDeepseekApiKey) args.clearDeepseekApiKey = true;
-        const saved = await invoke<{
-          enabledProviders: EnabledProviders;
-          windowMode: WindowMode;
-          lowPowerMode: boolean;
-          artSkin: string;
-          deepseekKeySaved: boolean;
-        }>("save_display_settings", args);
-        setSummary((current) => ({ ...current, enabledProviders: saved.enabledProviders }));
-        setLaunchMode(saved.windowMode);
-        setLowPowerMode(saved.lowPowerMode);
-        setArtSkin(normalizeArtSkin(saved.artSkin));
-        setDeepseekKeySaved(saved.deepseekKeySaved);
-      } catch (err) {
-        try {
-          const actualMode = await invoke<string>("launch_mode");
-          if (isLaunchMode(actualMode)) setLaunchMode(actualMode);
-        } catch (modeErr) {
-          console.error("launch_mode reconciliation failed", modeErr);
-        }
-        throw err;
-      }
-    },
-    [],
-  );
-
-  const effectiveWindowMode: WindowMode =
-    launchMode === "fullscreen" ? "fullscreen" : "normal";
-
+  const cards = enabled.map((p) => card(p, summary, t, today));
+  const primary = cards.find((c) => c.p === focus);
+  const panel = (c: typeof primary, index = 0) =>
+    c && (
+      <Panel
+        key={c.p}
+        {...{ c, t, now, events, grid, index }}
+        count={cards.length}
+        active={c === primary && !grid}
+        onClick={() => (grid || c !== primary ? activate(c.p) : show("details"))}
+        open={() => openRadar(c.p)}
+      />
+    );
+  const prefs: Preferences = {
+    windowMode: launchMode === "fullscreen" ? "fullscreen" : "normal",
+    lowPowerMode,
+    deepseekKeySaved,
+    enabledProviders: summary.enabledProviders,
+  };
   return (
     <div
-      className={`dashboard mode-${launchMode}${lowPowerMode ? " low-power" : ""}${pageVisible ? "" : " effects-paused"}`}
-      data-low-power={lowPowerMode ? "true" : "false"}
-      data-art={artSkin}
+      id="app"
+      className={[grid ? "spread" : "focus", lowPowerMode ? "still" : "", hidden || modal ? "paused" : ""].join(
+        " ",
+      )}
+      data-n={cards.length}
     >
-      <div className="scanlines" aria-hidden />
-      <div className="vignette" aria-hidden />
-      <SideRail enabledProviders={shownProviders(summary.enabledProviders, summary.services)} />
-
-      <div className="stage">
-        <header className="topbar">
-          <div className="tb-left">
-            <h1 className="tb-title">
-              AI USAGE <span className="tb-title-tag">MONITOR</span>
-            </h1>
-            <div className="tb-meta">LAST SYNC {refreshedLabel} · {linkLabel}</div>
-          </div>
-          <SystemStrip status={displayStatus} message={uiError} />
-          <ClockHeader lowPowerMode={lowPowerMode} />
-        </header>
-
-        <main
-          className="panels"
-          data-count={enabledCount}
-          data-layout={panelLayout.mode}
-          aria-busy={isRefreshing}
-        >
-          {enabledKinds.map((kind) => (
-            <ServicePanel
-              key={kind}
-              kind={kind}
-              title={kind === "grok" && summary.services.grok.unified ? "X" : PANEL_META[kind].title}
-              code={PANEL_META[kind].code}
-              timing={summary.diagnostics?.[kind]}
-              busy={displayStatus === "refreshing"}
-              onRetry={launchMode === "screensaver" ? undefined : () => void refresh(kind)}
-              service={summary.services[kind] ?? EMPTY.services[kind]!}
-              planSize={panelLayout.sizes[kind]}
-              slot={panelLayout.slots[kind]}
-              topBarCover={panelLayout.covers[kind]}
-              placement={panelLayout.placements[kind]}
-              artSkin={artSkin}
-            />
-          ))}
-          {enabledCount === 0 && (
-            <div className="panels-empty" role="status">
-              <span>NO PROVIDERS SELECTED</span>
-              <button type="button" onClick={openSettings}>
-                OPEN SETTINGS
-              </button>
-            </div>
+      <footer>
+        <div className="corner" ref={corner}>
+          {screensaver ? (
+            <>
+              {dateLabel}
+              <time>{time}</time>
+            </>
+          ) : (
+            <button
+              id="clock"
+              ref={clock}
+              aria-expanded={tools}
+              title={t("视图、重置雷达和设置", "View, Reset Radar and settings")}
+              aria-label={date + " " + weekday + " " + time + " · " + t("看板菜单", "Dashboard menu")}
+              onClick={() => toggle(!tools)}
+            >
+              {dateLabel}
+              <time>{time}</time>
+              <Ellipsis aria-hidden="true" />
+            </button>
           )}
-        </main>
-
-        <TelemetryBar
-          refreshedLabel={refreshedLabel}
-          status={displayStatus}
-          errorMessage={uiError}
-          judgeDemo={judgeDemo}
-          onRefresh={() => void refresh()}
-          onSettings={launchMode === "screensaver" ? undefined : openSettings}
-        />
-      </div>
-      {settingsOpen && launchMode !== "screensaver" && (
-        <ProviderSettings
-          value={summary.enabledProviders}
-          windowMode={effectiveWindowMode}
-          lowPowerMode={lowPowerMode}
-          artSkin={artSkin}
-          judgeDemo={judgeDemo}
-          deepseekKeySaved={deepseekKeySaved}
-          onClose={closeSettings}
-          onSave={saveSettings}
-        />
+          {tools && !screensaver && (
+            <nav
+              aria-label={t("看板菜单", "Dashboard menu")}
+              onClick={() => {
+                toggle(false);
+                clock.current?.focus();
+              }}
+            >
+              <button id="view" onClick={() => setView(grid ? "focus" : "grid")}>
+                {grid ? <Columns2 /> : <LayoutGrid />}
+                {grid ? t("聚焦", "Focus") : t("总览", "Overview")}
+              </button>
+              <button
+                id="radar"
+                className={next ? "live" : ""}
+                onClick={() => openRadar(next?.provider ?? focus ?? "codex")}
+              >
+                <RadarIcon />
+                {t("重置雷达", "Reset Radar")}
+              </button>
+              <button id="gear" disabled={!ready} onClick={() => show("settings")}>
+                <Gear />
+                {t("设置", "Settings")}
+              </button>
+            </nav>
+          )}
+        </div>
+        {news && !screensaver && (
+          <News
+            key={chinese ? "zh" : "en"}
+            {...{ now, chinese, t, primary, lowPowerMode }}
+            reading={modal === "news"}
+            blocked={hidden || !!modal || tools || !!uiError}
+            open={(on) => show(on ? "news" : null)}
+          />
+        )}
+      </footer>
+      <main aria-busy={isRefreshing}>
+        {judgeDemo && <span className="demo-note">SYNTHETIC DEMO · OFFLINE</span>}
+        {!cards.length ? (
+          <div className="empty">{t("请在设置中选择服务", "Select services in Settings")}</div>
+        ) : grid ? (
+          cards.map(panel)
+        ) : (
+          <>
+            {panel(primary)}
+            {cards.length > 1 && (
+              <aside style={{ gridTemplateRows: "repeat(" + (cards.length - 1) + ",minmax(0,1fr))" }}>
+                {cards.filter((c) => c !== primary).map(panel)}
+              </aside>
+            )}
+          </>
+        )}
+      </main>
+      {uiError && (
+        <div role="alert" className="fault">
+          {uiError}
+        </div>
+      )}
+      {modal && modal !== "news" && !screensaver && (
+        <Modal
+          close={() => show(null)}
+          busy={saving}
+          title={
+            modal === "radar" ? (
+              <>
+                RESET <i>RADAR</i>
+              </>
+            ) : modal === "settings" ? (
+              t("设置", "Settings")
+            ) : (
+              primary?.name
+            )
+          }
+        >
+          {modal === "radar" ? (
+            <Radar {...{ t, events, now }} start={radarStart} />
+          ) : modal === "settings" ? (
+            <Settings
+              {...{ t, prefs, language, news, judgeDemo, saving, setSaving, refresh, isRefreshing, summary }}
+              saved={(result, lang, ticker) => {
+                setNews(ticker);
+                remember("news", ticker ? "on" : "off");
+                setSummary((prev) => ({ ...prev, enabledProviders: result.enabledProviders }));
+                setLowPowerMode(result.lowPowerMode);
+                setLaunchMode(result.windowMode);
+                setDeepseekKeySaved(result.deepseekKeySaved);
+                remember("language", lang);
+                setLanguage(lang);
+                show(null);
+              }}
+            />
+          ) : (
+            primary && <Details c={primary} t={t} now={now} busy={isRefreshing} retry={() => refresh(primary.p)} />
+          )}
+        </Modal>
       )}
     </div>
   );

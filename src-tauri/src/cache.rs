@@ -36,6 +36,9 @@ pub struct CacheState {
     pub services: HashMap<String, CachedCard>,
     #[serde(skip_serializing_if = "Option::is_none")]
     antigravity_selector: Option<u64>,
+    #[serde(default)]
+    balance_history: History,
+    balance_selector: Option<String>,
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -46,6 +49,79 @@ pub fn cache_dir() -> PathBuf {
 
 pub fn cache_path() -> PathBuf {
     cache_dir().join("state.json")
+}
+
+// Balance changes are observations, not invoices. Ignore positive deltas
+// (top-ups), record decreases on the observation day, retain seven days.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct History {
+    currency: Option<String>,
+    previous: Option<f64>,
+    days: std::collections::BTreeMap<chrono::NaiveDate, f64>,
+}
+
+impl CacheState {
+    pub fn select_balance(&mut self, config: &crate::config::Config) {
+        use sha2::{Digest, Sha256};
+        let selector = crate::secrets::deepseek_key(config)
+            .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())));
+        if self.balance_selector != selector {
+            self.services.remove("deepseek");
+            self.balance_history = History::default();
+            self.clear_provider_cooldown("deepseek");
+            self.balance_selector = selector;
+        }
+    }
+    pub fn observe_balance(&mut self, card: &mut crate::models::DeepSeekService) {
+        self.balance_history
+            .update(card, chrono::Local::now().date_naive())
+    }
+}
+impl History {
+    fn update(&mut self, card: &mut crate::models::DeepSeekService, today: chrono::NaiveDate) {
+        let Some(value) = card
+            .balance
+            .as_ref()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        else {
+            return;
+        };
+        if self.currency != card.currency {
+            *self = Self {
+                currency: card.currency.clone(),
+                ..Default::default()
+            };
+        }
+        self.days
+            .retain(|date, _| (0..7).contains(&(today - *date).num_days()));
+        if let Some(prev) = self.previous.replace(value) {
+            *self.days.entry(today).or_default() += (prev - value).max(0.);
+            card.observed_today = self.days.get(&today).copied();
+            card.observed_week = Some(self.days.values().sum());
+            card.observed_date = Some(today.to_string());
+        }
+    }
+}
+#[test]
+fn observed_spend_is_scoped_and_excludes_topups() {
+    let mut ledger = History::default();
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+    let mut observe = |amount: &str, days: i64, currency: &str| {
+        let mut card = crate::models::DeepSeekService {
+            balance: Some(amount.into()),
+            currency: Some(currency.into()),
+            ..Default::default()
+        };
+        ledger.update(&mut card, date + Duration::days(days));
+        (card.observed_today, card.observed_week)
+    };
+    assert_eq!(observe("10", 0, "CNY"), (None, None));
+    assert_eq!(observe("9", 0, "CNY"), (Some(1.), Some(1.)));
+    assert_eq!(observe("19", 1, "CNY"), (Some(0.), Some(1.)));
+    assert_eq!(observe("17", 1, "CNY"), (Some(2.), Some(3.)));
+    assert_eq!(observe("16", 7, "CNY"), (Some(1.), Some(3.)));
+    assert_eq!(observe("18", 7, "USD"), (None, None));
 }
 
 impl CacheState {
@@ -130,6 +206,28 @@ fn parse_cache_text(text: &str) -> CacheState {
 #[cfg(test)]
 mod tests {
     use super::parse_cache_text;
+
+    #[test]
+    fn balance_history_is_private_and_invalidated_on_account_change() {
+        use crate::config::Config;
+        let mut c = super::CacheState::default();
+        let mut config = Config {
+            deep_seek_api_key: "synthetic-key-one".into(),
+            ..Default::default()
+        };
+        c.select_balance(&config);
+        c.put("deepseek", serde_json::json!({"balance":"12.00"}));
+        c.balance_history.previous = Some(12.);
+        let serialized = serde_json::to_string(&c).unwrap();
+        assert!(!serialized.contains("synthetic-key"));
+        let mut restored = parse_cache_text(&serialized);
+        restored.select_balance(&config);
+        assert_eq!(restored.balance_history.previous, Some(12.));
+        config.deep_seek_api_key = "synthetic-key-two".into();
+        restored.select_balance(&config);
+        assert!(restored.get("deepseek").is_none());
+        assert_eq!(restored.balance_history.previous, None);
+    }
 
     #[test]
     fn changing_antigravity_selection_invalidates_only_its_cache() {

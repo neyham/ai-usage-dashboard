@@ -1,7 +1,7 @@
 {
   "name": "ai-usage-dashboard",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "Local, cross-platform quota cockpit for Claude Code, Codex, Grok Build, Cursor, Antigravity, OpenCode Go, and DeepSeek API balance",
   "type": "module",
@@ -29,8 +29,8 @@
     "app:build": "node scripts/build-release.mjs"
   },
   "dependencies": {
+    "@fontsource/anton": "^6.0.1",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "@fontsource/rajdhani": "^5.2.7",
     "@tauri-apps/api": "^2.12.4",
     "lucide-react": "1.57.0",
     "react": "^18.3.1",

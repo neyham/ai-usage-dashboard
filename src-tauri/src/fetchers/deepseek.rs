@@ -77,6 +77,7 @@ pub(crate) fn parse_balance(body: &str) -> anyhow::Result<DeepSeekService> {
         data_may_be_stale: false,
         currency: Some(currency.to_string()),
         balance: Some(balance.to_string()),
+        ..Default::default()
     })
 }
 

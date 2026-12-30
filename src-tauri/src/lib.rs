@@ -1,5 +1,5 @@
 //! Tauri backend. Owns all secrets and network access; the renderer only sees
-//! the sanitized `UsageSummary`.
+//! sanitized usage, announcements and plain-text news.
 
 mod cache;
 mod config;
@@ -8,6 +8,8 @@ mod fetchers;
 mod fs_util;
 mod mock;
 mod models;
+mod news;
+mod radar;
 mod recovery;
 mod secrets;
 mod util;
@@ -172,10 +174,12 @@ async fn low_power_mode(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(state.config.lock().await.low_power_mode)
 }
 
-/// Return the persisted art skin without exposing the rest of Config.
+/// Open only the existing local configuration. No credential is returned via IPC.
 #[tauri::command]
-async fn art_skin(state: State<'_, AppState>) -> Result<String, String> {
-    Ok(state.config.lock().await.art_skin.clone())
+fn open_account_settings(state: State<'_, AppState>) {
+    if !state.judge_demo {
+        open_path(&config::config_path());
+    }
 }
 
 /// Whether Config holds a DeepSeek key, never the key itself. A key from the
@@ -191,21 +195,12 @@ async fn deepseek_key_saved(state: State<'_, AppState>) -> Result<bool, String> 
         .is_empty())
 }
 
-fn normalize_art_skin(value: &str) -> String {
-    if value.trim().eq_ignore_ascii_case("ring") {
-        "ring".into()
-    } else {
-        "ip".into()
-    }
-}
-
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DisplaySettings {
     enabled_providers: EnabledProviders,
     window_mode: String,
     low_power_mode: bool,
-    art_skin: String,
     deepseek_key_saved: bool,
 }
 
@@ -218,7 +213,6 @@ async fn save_display_settings(
     window_mode: Option<String>,
     deepseek_api_key: Option<String>,
     low_power_mode: Option<bool>,
-    art_skin: Option<String>,
     clear_deepseek_api_key: Option<bool>,
 ) -> Result<DisplaySettings, String> {
     let requested_window = match window_mode {
@@ -252,10 +246,6 @@ async fn save_display_settings(
         .is_some_and(|key| key != &current_config.deep_seek_api_key);
     let low_power_changed =
         low_power_mode.is_some_and(|requested| requested != current_config.low_power_mode);
-    let requested_art_skin = art_skin.as_deref().map(normalize_art_skin);
-    let art_skin_changed = requested_art_skin
-        .as_ref()
-        .is_some_and(|requested| requested != &current_config.art_skin);
     let mut next_config = current_config.clone();
     next_config.enabled_providers = next_enabled;
     if let Some(key) = requested_deepseek_key {
@@ -266,9 +256,6 @@ async fn save_display_settings(
     }
     if let Some(requested) = low_power_mode {
         next_config.low_power_mode = requested;
-    }
-    if let Some(requested) = requested_art_skin {
-        next_config.art_skin = requested;
     }
 
     let chrome_changed = requested_window.is_some_and(|requested| requested != previous_mode);
@@ -287,7 +274,6 @@ async fn save_display_settings(
         || requested_window.is_some()
         || deepseek_key_changed
         || low_power_changed
-        || art_skin_changed
     {
         config::save(&next_config)
     } else {
@@ -310,6 +296,13 @@ async fn save_display_settings(
         });
     }
 
+    // A card from the previous account must not be shown while the new request is pending.
+    if !state.judge_demo
+        && next_config.mock_mode.is_empty()
+        && (deepseek_key_changed || (!previous_enabled.deepseek && next_enabled.deepseek))
+    {
+        state.cache.lock().await.select_balance(&next_config);
+    }
     *current_config = next_config;
     if let Some(requested) = requested_window {
         *current_mode = requested.to_string();
@@ -318,7 +311,6 @@ async fn save_display_settings(
         enabled_providers: current_config.enabled_providers,
         window_mode: current_mode.clone(),
         low_power_mode: current_config.low_power_mode,
-        art_skin: current_config.art_skin.clone(),
         deepseek_key_saved: !current_config.deep_seek_api_key.trim().is_empty(),
     };
     drop(current_config);
@@ -328,13 +320,8 @@ async fn save_display_settings(
         state.refresh_schedule_changed.notify_one();
     }
 
-    if providers_changed {
+    if providers_changed || deepseek_key_changed {
         publish_enabled_providers(&app, saved.enabled_providers).await;
-    } else if deepseek_key_changed && queue_refresh(&app).await {
-        let handle = app.clone();
-        tauri::async_runtime::spawn(async move {
-            run_refresh(&handle).await;
-        });
     }
 
     Ok(saved)
@@ -490,11 +477,18 @@ async fn run_scoped_refresh(app: &AppHandle, mut provider: Option<&str>) {
                 request.enabled_providers = recovery::scope(config.enabled_providers, key);
             }
             let selected = request.enabled_providers;
-            let stamp = selected
-                .codex
-                .then(|| fetchers::codex::auth_modified(&config))
-                .flatten();
+            let mut stamps = recovery::auth_times(&config, selected);
             let mut s = fetchers::collect_summary(&request, &mut working_cache).await;
+            // The official CLI can rotate its own token even on a failed usage query.
+            // Do not turn that write into a self-triggered refresh loop.
+            if selected.antigravity
+                && config
+                    .antigravity_credentials_path
+                    .trim()
+                    .starts_with("agy-file:")
+            {
+                stamps.insert("antigravity", fetchers::antigravity::auth_modified(&config));
+            }
             if provider.is_some() {
                 let previous = state.summary.lock().await.services.clone();
                 s = recovery::merge(previous, s.services, selected, config.enabled_providers);
@@ -503,10 +497,16 @@ async fn run_scoped_refresh(app: &AppHandle, mut provider: Option<&str>) {
                 &mut s,
                 selected,
                 &working_cache,
-                stamp,
+                &stamps,
                 chrono::Utc::now(),
             );
             state.recovery_changed.notify_one();
+            // A key can change while a provider request is in flight. Serialize only
+            // publication with settings changes, never hold this lock during I/O to providers.
+            let current = state.config.lock().await;
+            if current.deep_seek_api_key != config.deep_seek_api_key {
+                working_cache.select_balance(&current);
+            }
             if config.enabled_providers.count() > 0 {
                 if let Err(err) = working_cache.save() {
                     eprintln!("failed to persist dashboard cache: {err}");
@@ -518,8 +518,10 @@ async fn run_scoped_refresh(app: &AppHandle, mut provider: Option<&str>) {
 
         // A settings change can land while a network cycle is in flight.
         // Publish only the latest selection; the pending cycle below fetches it.
-        let latest_enabled = state.config.lock().await.enabled_providers;
-        let selection_changed = latest_enabled != config.enabled_providers;
+        let latest = state.config.lock().await;
+        let latest_enabled = latest.enabled_providers;
+        let selection_changed = latest_enabled != config.enabled_providers
+            || config.deep_seek_api_key != latest.deep_seek_api_key;
         let summary = if selection_changed && state.judge_demo {
             mock::summary("normal", latest_enabled)
                 .expect("judge demo mock mode is always available")
@@ -533,6 +535,7 @@ async fn run_scoped_refresh(app: &AppHandle, mut provider: Option<&str>) {
         *state.summary.lock().await = summary.clone();
         let _ = app.emit("summary", &summary);
 
+        drop(latest);
         refresh_flag.release().await;
 
         provider = None; // Pending settings changes always require a full refresh.
@@ -600,16 +603,9 @@ async fn recover(app: AppHandle) {
         tokio::time::sleep(StdDuration::from_secs(5)).await;
         let config = state.config.lock().await.clone();
         let mut r = state.recovery.lock().await;
-        let modified = if r.watch.is_some() && config.enabled_providers.codex {
-            fetchers::codex::auth_modified(&config)
-        } else {
-            None
-        };
-        if let Some(key) = r.ready(chrono::Utc::now(), modified) {
-            if recovery::scope(config.enabled_providers, key).count() == 0 {
-                *r = recovery::Recovery::default();
-                continue;
-            }
+        r.retain_enabled(config.enabled_providers);
+        let modified = recovery::auth_times(&config, r.watched(config.enabled_providers));
+        if let Some(key) = r.ready(chrono::Utc::now(), &modified) {
             if try_begin_refresh(&app).await {
                 drop(r);
                 run_scoped_refresh(&app, Some(key)).await;
@@ -658,6 +654,9 @@ pub fn run() {
     } else {
         (config::load_or_create(), CacheState::load())
     };
+    if !options.judge_demo && config.enabled_providers.deepseek && config.mock_mode.is_empty() {
+        cache.select_balance(&config);
+    }
     cache.select_antigravity(&config.antigravity_credentials_path);
     let initial = if options.judge_demo {
         config.enabled_providers = config::load_judge_demo_selection();
@@ -685,6 +684,8 @@ pub fn run() {
             recovery_changed: Notify::new(),
             refresh_schedule_changed: Notify::new(),
         })
+        .manage(news::News::default())
+        .manage(radar::Radar::default())
         .invoke_handler(tauri::generate_handler![
             get_summary,
             refresh_now,
@@ -692,7 +693,10 @@ pub fn run() {
             exit_app,
             launch_mode,
             low_power_mode,
-            art_skin,
+            news::get_news,
+            radar::get_reset_radar,
+            radar::open_reset_source,
+            open_account_settings,
             deepseek_key_saved,
             judge_demo
         ])
@@ -748,8 +752,8 @@ pub fn run() {
 mod tests {
     use super::{
         effective_refresh_interval_minutes, launch_chrome_failure_is_fatal, mode_after_failed_save,
-        normalize_art_skin, normalize_deepseek_api_key, normalize_window_mode,
-        requested_deepseek_key, resolve_launch_mode, AppOptions,
+        normalize_deepseek_api_key, normalize_window_mode, requested_deepseek_key,
+        resolve_launch_mode, AppOptions,
     };
 
     #[test]
@@ -815,13 +819,6 @@ mod tests {
     fn low_power_mode_uses_a_quieter_refresh_floor() {
         assert_eq!(effective_refresh_interval_minutes(5, false, true), 15);
         assert_eq!(effective_refresh_interval_minutes(30, false, true), 30);
-    }
-
-    #[test]
-    fn art_skin_clamps_to_ring_or_ip() {
-        assert_eq!(normalize_art_skin("IP"), "ip");
-        assert_eq!(normalize_art_skin(" ring "), "ring");
-        assert_eq!(normalize_art_skin("neon"), "ip");
     }
 
     #[test]

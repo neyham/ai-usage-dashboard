@@ -248,7 +248,7 @@ fn reset_label_instant(label: &str, saved_at: DateTime<Utc>) -> Option<DateTime<
 }
 
 const MSG_RATE_LIMITED: &str = "RATE LIMITED";
-const MSG_FAILED: &str = "API ERROR";
+pub(crate) const MSG_FAILED: &str = "API ERROR";
 const MSG_CACHED: &str = "LAST KNOWN";
 pub(crate) const MSG_KEY_MISSING: &str = "KEY MISSING";
 pub(crate) const MSG_LOGIN_REQUIRED: &str = "LOGIN REQUIRED";
@@ -510,6 +510,9 @@ pub async fn collect_summary(config: &Config, cache: &mut CacheState) -> UsageSu
     let claude_cooldown = enabled.claude.then(|| cache.cooldown_active()).flatten();
     let fetch_claude = enabled.claude && claude_cooldown.is_none();
     let fetch_codex = enabled.codex && cache.provider_cooldown_active("codex").is_none();
+    if enabled.deepseek {
+        cache.select_balance(config);
+    }
     let fetch_deepseek = enabled.deepseek && cache.provider_cooldown_active("deepseek").is_none();
     let fetch_grok = enabled.x_pool() && cache.provider_cooldown_active("grok").is_none();
     // A seat already known to be on the unified X pool shows no Cursor card,
@@ -561,7 +564,10 @@ pub async fn collect_summary(config: &Config, cache: &mut CacheState) -> UsageSu
 
     let claude_res = join_optional_fetch(claude_task).await;
     let codex_res = join_optional_fetch(codex_task).await;
-    let deepseek_res = join_optional_fetch(deepseek_task).await;
+    let mut deepseek_res = join_optional_fetch(deepseek_task).await;
+    if let Some(Ok(ref mut card)) = deepseek_res {
+        cache.observe_balance(card);
+    }
     let grok_res = join_optional_fetch(grok_task).await;
     let cursor_res = join_optional_fetch(cursor_task).await;
     let antigravity_res = join_optional_fetch(antigravity_task).await;

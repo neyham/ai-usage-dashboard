@@ -53,6 +53,9 @@ export interface DeepSeekService {
   dataMayBeStale: boolean;
   currency?: string;
   balance?: string;
+  observedToday?: number;
+  observedWeek?: number;
+  observedDate?: string;
 }
 
 export interface GrokService {

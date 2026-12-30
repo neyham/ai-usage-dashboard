@@ -148,6 +148,12 @@ pub struct DeepSeekService {
     pub currency: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub balance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_today: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_week: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_date: Option<String>,
 }
 
 impl Default for DeepSeekService {
@@ -158,6 +164,9 @@ impl Default for DeepSeekService {
             data_may_be_stale: false,
             currency: None,
             balance: None,
+            observed_today: None,
+            observed_week: None,
+            observed_date: None,
         }
     }
 }

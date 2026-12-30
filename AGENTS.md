@@ -1,20 +1,19 @@
-# AI Usage Dashboard — agent notes
+# AI Usage Dashboard
 
-## README 展示图（换图只做这件事）
+## Working on Encore
 
-用户说换 README 图 = **覆盖这三张 PNG**，不是写新脚本、不是改测试。
+- The renderer lives in `src/`. Keep provider access, credentials, RSS parsing and reset discovery in Rust. The renderer receives display data only.
+- Test one through seven tools, both views, local time zones, both languages, motion preferences and offline failures.
+- Use `npm test` for the production renderer and `npm run test:rust` for the backend. Match the toolchains pinned in CI. Before tagging, run `node scripts/check-release-version.mjs vX.Y.Z` with the intended tag.
 
-| 文件 | 画面 |
-|------|------|
-| `docs/assets/dashboard.png` | 默认 IP 皮肤，**四面板 2×2 横向卡**（Codex / Claude / X / OpenCode Go，条形用量，角色从卡片下角探出） |
-| `docs/assets/dashboard-six-rings.png` | IP 皮肤，**六宫格圆环**（Codex / Claude / Antigravity / X / OpenCode Go / DeepSeek） |
-| `docs/assets/dashboard-eva.png` | EVA 皮肤，六面板分段条 |
+## Public screenshots
 
-做法：
+Use the synthetic Playwright fixtures or the isolated `--judge-demo` mode. Never capture a real session. After `npm run build`, run `npm run test:ui` with `UI_ARTIFACT_DIR` pointing outside the tracked tree.
 
-1. 合成数据（`--judge-demo` / 现有 mock）。禁止真账号、路径、token 入镜。
-2. 覆盖上面三个路径（文件名不要改）。
-3. 布局变了再改 README alt，没变就不动文案。
-4. 提交只要 PNG（+ 必要的 README）。**不要**改 `scripts/viewport-check.mjs`，不要新增 capture 脚本，不要新 npm script。
+| Fixture | Published file |
+| --- | --- |
+| focus-en.png | docs/assets/dashboard-en.png |
+| focus.png | docs/assets/dashboard.png |
+| overview.png | docs/assets/dashboard-overview.png |
 
-已有 `npm run test:ui` 末尾会写这三张；那是副作用。换图若顺带跑测试可以，但 git 里只提交图，不提交 harness 改动。
+Strip metadata and inspect each image. Keep test output, credentials, caches and local configuration out of Git. For screenshot-only requests, update the relevant images and any changed alt text without modifying the test suite.

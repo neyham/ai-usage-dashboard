@@ -46,7 +46,7 @@ const AGY_VERSION_RETRY: StdDuration = StdDuration::from_secs(10 * 60);
 const MAX_AGY_VERSION_BYTES: usize = 512;
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const LOGIN_REQUIRED: &str = MSG_LOGIN_REQUIRED;
-const SESSION_EXPIRED: &str = "SESSION EXPIRED";
+pub(crate) const SESSION_EXPIRED: &str = "SESSION EXPIRED";
 const AUTH_READ_TIMEOUT: StdDuration = StdDuration::from_secs(16);
 #[cfg(not(windows))]
 const KEYRING_TIMEOUT: StdDuration = StdDuration::from_secs(8);
@@ -1383,6 +1383,22 @@ fn read_default_text() -> Result<String, AuthError> {
     })
 }
 
+// Mirror fetch(): agy-file: selects an account, never a literal path.
+// This probe must not run the CLI, unlock a keyring or read credential data.
+fn watched_path(configured: &str) -> Option<PathBuf> {
+    let configured = configured.trim();
+    if configured.is_empty() || configured.starts_with("agy-file:") {
+        default_auth_path()
+    } else {
+        Some(PathBuf::from(configured))
+    }
+}
+
+pub(crate) fn auth_modified(config: &Config) -> Option<std::time::SystemTime> {
+    let path = watched_path(&config.antigravity_credentials_path)?;
+    path.metadata().ok()?.modified().ok()
+}
+
 fn default_auth_path() -> Option<PathBuf> {
     Some(
         dirs::home_dir()?
@@ -1696,6 +1712,29 @@ mod tests {
     };
     use chrono::{Duration, Utc};
 
+    #[test]
+    fn watch_uses_the_cli_file_or_only_the_explicit_override() {
+        let default = super::default_auth_path();
+        assert_eq!(super::watched_path(""), default);
+        assert_eq!(super::watched_path(" agy-file:user@example.org "), default);
+        let path = std::env::temp_dir().join(format!("agy-watch-{}", std::process::id()));
+        let config = super::Config {
+            antigravity_credentials_path: format!(" {} ", path.display()),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::watched_path(&config.antigravity_credentials_path),
+            Some(path.clone())
+        );
+        assert_eq!(super::auth_modified(&config), None);
+        let file = std::fs::File::create_new(&path).unwrap();
+        let time = file.metadata().unwrap().modified().unwrap();
+        drop(file);
+        assert_eq!(super::auth_modified(&config), Some(time));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(super::auth_modified(&config), None);
+    }
+
     fn cli_response(body: &str) -> anyhow::Result<std::process::Output> {
         Ok(std::process::Output {
             status: std::process::ExitStatus::default(),
@@ -1725,6 +1764,32 @@ mod tests {
         assert_eq!(service.seven_day_percent, None);
         assert_eq!(service.claude_seven_day_percent, Some(100.0));
         assert!(!service.from_cache);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_status_failure_does_not_assume_logout() {
+        use std::os::unix::process::ExitStatusExt;
+        let check = |message: &str| {
+            super::checked_usage("user@example.org", |args| {
+                assert_eq!(args, ["login", "--status"]);
+                Ok(std::process::Output {
+                    status: std::process::ExitStatus::from_raw(1 << 8),
+                    stdout: Vec::new(),
+                    stderr: message.as_bytes().to_vec(),
+                })
+            })
+        };
+        assert!(matches!(
+            check("temporary error"),
+            Err(super::FetchError::Other(_))
+        ));
+        assert!(matches!(
+            check("not signed in"),
+            Err(super::FetchError::Auth {
+                message: super::MSG_LOGIN_REQUIRED
+            })
+        ));
     }
 
     #[test]

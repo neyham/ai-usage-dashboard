@@ -4,16 +4,16 @@ AI Usage Dashboard embeds the following font software in its renderer bundle.
 The fonts remain licensed under the SIL Open Font License, Version 1.1; the
 project's own license does not replace or modify these terms.
 
+## Anton
+
+Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+
 ## JetBrains Mono
 
 Copyright 2020 The JetBrains Mono Project Authors
 (https://github.com/JetBrains/JetBrainsMono).
 
-## Rajdhani
-
-Copyright (c) 2014 Indian Type Foundry (info@indiantypefoundry.com).
-
-The following license text applies to both fonts:
+The following license text applies to both fonts.
 
 ```text
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
@@ -98,10 +98,10 @@ CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE
 THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-## IP Mascot Artwork (Optional IP Skin)
+## Character artwork
 
-[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) covers project code and documentation owned by neyham. Prior MIT grants and third-party terms remain in effect. The optional IP-skin character illustrations under
-`src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` include
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) covers project code and documentation owned by neyham. Prior MIT grants and third-party terms remain in effect. The dashboard character illustrations under
+`src/assets/mascots-ip/` and `src/assets/posters/` include
 non-commercial fan-derivative chibi adaptations inspired by the community
 "AI-chan / AI 娘" character designs curated by **ZipZipPipe**
 (`https://space.bilibili.com/3493120660801725`, `https://github.com/ZipZipPipe`)
@@ -110,19 +110,16 @@ character concept by **上善无形**), which are shared under **Creative Common
 Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**
 (`https://creativecommons.org/licenses/by-nc-sa/4.0/`).
 
-- **Modifications:** Redrawn as chibi portrait and corner-emerge UI sprites
-  with five quota-mood expressions (`idle`, `focus`, `tense`, `over`, `error`)
-  and encoded as WebP for the dashboard's IP skin.
+- **Modifications** include chibi portraits with five expressions and full-body
+  poster illustrations with normal and distressed expressions, adapted with
+  imagegen and encoded as WebP.
 - **ShareAlike & NonCommercial terms:** The derivative character illustration
-  files under `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` are
+  files under `src/assets/mascots-ip/` and `src/assets/posters/` are
   themselves licensed under **CC BY-NC-SA 4.0**. Do not use those derivative
   character illustrations for commercial purposes, paid merchandise, or
   commercial redistribution.
-- **Commercial builds:** For commercial
-  distributions, use the Classic EVA skin (`artSkin: "ring"`), which contains
-  no character artwork, and replace or strip the files under
-  `src/assets/mascots-ip/` and `src/assets/mascots-ip-corner/` with your own
-  assets before bundling.
+- Before commercial distribution, replace this artwork with assets you have
+  rights to distribute or obtain separate permission.
 
 ## Package dependencies
 

@@ -61,10 +61,8 @@ pub struct Config {
     /// "normal" (windowed) | "fullscreen". Screensaver remains CLI-only.
     pub window_mode: String,
     /// Reduce continuous WebView work for low-power devices by disabling
-    /// decorative motion/effects and lowering the renderer clock cadence.
+    /// decorative motion and lowering the network refresh cadence.
     pub low_power_mode: bool,
-    /// Visual language: "ring" (circular gauge HUD) or "ip" (IP-as-logo slabs).
-    pub art_skin: String,
 }
 
 impl Default for Config {
@@ -88,7 +86,6 @@ impl Default for Config {
             mock_mode: String::new(),
             window_mode: "normal".into(),
             low_power_mode: false,
-            art_skin: "ip".into(),
         }
     }
 }
@@ -133,12 +130,6 @@ impl Config {
         } else {
             "normal".into()
         };
-        let skin = self.art_skin.trim().to_ascii_lowercase();
-        self.art_skin = if skin == "ring" {
-            "ring".into()
-        } else {
-            "ip".into()
-        };
         self
     }
 }
@@ -182,8 +173,7 @@ const DEFAULT_CONFIG_JSON: &str = r#"{
   "openCodeGoCredentialsPath": "",
   "mockMode": "",
   "windowMode": "normal",
-  "lowPowerMode": false,
-  "artSkin": "ip"
+  "lowPowerMode": false
 }
 "#;
 
@@ -374,16 +364,13 @@ mod tests {
     }
 
     #[test]
-    fn art_skin_defaults_to_ip_and_clamps_unknown_values() {
-        let defaulted: Config =
-            serde_json::from_str(r#"{}"#).expect("empty object uses field defaults");
-        assert_eq!(defaulted.art_skin, "ip");
-
-        let ring: Config = serde_json::from_str(r#"{"artSkin":"RING"}"#).expect("ring skin");
-        assert_eq!(ring.clamp().art_skin, "ring");
-
-        let junk: Config = serde_json::from_str(r#"{"artSkin":"neon"}"#).expect("unknown skin");
-        assert_eq!(junk.clamp().art_skin, "ip");
+    fn old_theme_keys_are_accepted_and_dropped() {
+        let config = super::parse_config_text(r#"{"artSkin":"ring","lowPowerMode":true}"#);
+        assert!(config.low_power_mode && !config.load_error);
+        assert!(serde_json::to_value(config)
+            .unwrap()
+            .get("artSkin")
+            .is_none());
     }
 
     #[test]

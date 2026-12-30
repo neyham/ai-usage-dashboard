@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.0] - 2026-12-30
+
+### Added
+
+- Encore Focus and Overview for one to seven tools, with six character palettes, full-body posters and distress artwork.
+- Reset Radar for public announcements in local time, plus optional bilingual AI News with rotating hosts and in-place RSS summaries.
+- Estimated DeepSeek spending for today and the last seven days, based on sampled balance changes.
+
+### Changed
+
+- The date and time open the view, Radar and Settings menu. Settings now put language first.
+- One renderer replaces the old themes. Frontend source and viewport tests together went from 9,303 to 4,239 lines (54.4% fewer) relative to the preceding main commit.
+- Installer upgrade tests now start from 0.10.0. See [release notes](docs/releases/v0.11.0.md) for platform details.
+
+### Fixed
+
+- Failed provider cards retry independently. Antigravity credential changes can trigger recovery, and Linux file-backed logins are checked for account changes.
+
 ## [0.10.0] - 2026-12-11
 
 ### Security
