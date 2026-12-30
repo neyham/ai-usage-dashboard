@@ -75,7 +75,7 @@ const events = [
 ];
 const enabled = (n) => Object.fromEntries(ids.map((k, i) => [k, i < n]));
 const initial = { services, status: "ok", enabledProviders: enabled(6), refreshedAt: "2026-12-30T01:00:00Z" };
-function ipc({ initial, events, mode }) {
+function ipc({ initial, events, mode, lowPower }) {
   let cb,
     token = 0;
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
@@ -121,14 +121,22 @@ function ipc({ initial, events, mode }) {
               id: "two",
               at: "2026-12-29T23:23:00Z",
               source: "Example News",
-              title: zh ? "长文阅读和滚动测试" : "Long headline and scroll test",
+              title: zh ? "长文档推理如何减少重复读取？开发者实测三种缓存策略" : "Developers compare three ways to cache long documents",
               body: (lead + "\n\n").repeat(14),
+            },
+            {
+              id: "three",
+              at: "2026-12-29T22:50:00Z",
+              source: "Studio Lab",
+              title: zh ? "本地代码助手的响应速度与内存占用对比" : "Local coding assistants compared on speed and memory",
+              body: lead,
             },
           ];
         }
         case "get_reset_radar":
           return events;
         case "low_power_mode":
+          return lowPower;
         case "deepseek_key_saved":
         case "judge_demo":
           return false;
@@ -162,7 +170,7 @@ let browser;
 const errors = [];
 try {
   browser = await chromium.launch({ channel: existsSync(chromium.executablePath()) ? undefined : "chrome" });
-  async function open(mode = "normal", locale = "zh-CN", timezoneId = "Asia/Shanghai") {
+  async function open(mode = "normal", locale = "zh-CN", timezoneId = "Asia/Shanghai", lowPower = false) {
     const p = await browser.newPage({
       viewport: { width: 1368, height: 912 },
       deviceScaleFactor: 2,
@@ -178,7 +186,7 @@ try {
     await p.clock.setFixedTime(now);
     const sample = structuredClone(initial);
     sample.services.deepseek.observedDate = new Intl.DateTimeFormat("sv-SE", { timeZone: timezoneId }).format(now);
-    await p.addInitScript(ipc, { initial: sample, events, mode });
+    await p.addInitScript(ipc, { initial: sample, events, mode, lowPower });
     await p.goto(server.resolvedUrls.local[0]);
     await p.waitForSelector(".hero .bulletin");
     await p.evaluate(() => document.fonts.ready);
@@ -238,10 +246,32 @@ try {
     );
   };
   assert.match(await p.innerText(".hero"), /61/);
+  const newsX = (page) => page.locator(".headline").first().evaluate((el) => el.getBoundingClientRect().x);
+  const wire = p.locator(".newsWindow");
   await shot("focus");
+  const startX = await newsX(p);
+  await p.waitForTimeout(350);
+  assert.ok((await newsX(p)) < startX - 5, "Ticker should move left");
+  for (const title of [/长文/, /本地代码/, /模型用量/]) {
+    await p.locator(".newsTrack").evaluate((el) => el.getAnimations()[0].finish());
+    await p.waitForFunction((t) => new RegExp(t).test(document.querySelector(".storyName").textContent), title.source);
+  }
+  await wire.hover();
+  await p.waitForTimeout(100);
+  const hoverX = await newsX(p);
+  await p.waitForTimeout(200);
+  assert.equal(await newsX(p), hoverX);
+  await p.locator(".headline").nth(1).click();
+  assert.match(await p.innerText("#story-title"), /长文/);
+  await p.click(".closeNews");
   await click(".pause");
   assert.equal(await p.getAttribute(".pause", "aria-label"), "继续轮播");
-  await click(".headline");
+  await p.waitForFunction(() => document.querySelector(".newsTrack").getAnimations()[0]?.playState === "paused");
+  await p.evaluate(() => document.querySelector(".newsTrack").getAnimations()[0].ready.then(() => true));
+  const pausedX = await newsX(p);
+  await p.waitForTimeout(200);
+  assert.equal(await newsX(p), pausedX);
+  await wire.click({ position: { x: 30, y: 18 } });
   const host = () => p.getAttribute(".reporter", "data-host");
   const firstHost = await host();
   assert.ok(firstHost && firstHost !== "codex");
@@ -327,7 +357,7 @@ try {
   over.services.grok.usagePercent = 100;
   await emit(over);
   await shot("alert");
-  await click(".headline");
+  await wire.click({ position: { x: 30, y: 18 } });
   await shot("news-alert");
   assert.notEqual(await host(), "grok");
   assert.doesNotMatch(await p.getAttribute(".reporter img", "src"), /-upset/);
@@ -361,7 +391,7 @@ try {
           .join(", ") +
         ")",
     );
-    await click(".headline");
+    await wire.click({ position: { x: 30, y: 18 } });
     const excluded = k === "cursor" ? "grok" : k;
     assert.notEqual(await host(), excluded);
     // A page turn must skip both the focused illustration and the previous host.
@@ -422,7 +452,7 @@ try {
   await emit(folded);
   assert.equal(await p.locator("[data-provider=cursor]").count(), 0);
   await emit({ ...initial, enabledProviders: enabled(1) });
-  await click(".headline");
+  await wire.click({ position: { x: 30, y: 18 } });
   assert.notEqual(await host(), "codex");
   await esc();
   await emit({ ...initial, enabledProviders: enabled(0) });
@@ -430,6 +460,10 @@ try {
   await emit(initial);
   await choose("codex");
   await p.emulateMedia({ reducedMotion: "reduce" });
+  await p.waitForSelector(".newsTrack.static");
+  const before = await p.innerText(".storyName");
+  await p.click(".pause");
+  assert.notEqual(await p.innerText(".storyName"), before);
   const issues = new Set();
   for (const [width, height] of [
     [1368, 912],
@@ -537,14 +571,18 @@ try {
     }
   }
   await p.close();
-  const en = await open("normal", "en-US", "America/Los_Angeles");
+  const en = await open("normal", "en-US", "America/Los_Angeles", true);
   assert.equal(await en.textContent("time"), "17:15");
   assert.match(await en.innerText("#clock .day"), /12.29/);
   assert.match(await en.textContent(".bulletin"), /Tomorrow 00:00/);
   await en.waitForTimeout(300);
   await en.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())));
   await en.screenshot({ path: join(output, "focus-en.png") });
-  await en.click(".headline");
+  await en.waitForSelector("#app.still .newsTrack");
+  const lowX = await newsX(en);
+  await en.waitForTimeout(400);
+  assert.ok((await newsX(en)) < lowX - 5, "Low power mode must still scroll news");
+  await en.locator(".newsWindow").click({ position: { x: 50, y: 18 } });
   assert.match(await en.innerText(".copy"), /coding agents/);
   assert.match(await en.innerText(".credit"), /16:54/);
   await en.waitForTimeout(320);

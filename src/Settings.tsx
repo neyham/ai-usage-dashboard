@@ -123,8 +123,8 @@ export function Settings({
         </div>
         <p>
           {t(
-            "关闭动效同时开启省电模式，延长自动刷新间隔。",
-            "Turning motion off also saves power by refreshing less often.",
+            "关闭角色动效可降低刷新频率。快讯可在底栏单独暂停。",
+            "Turning off motion slows refreshes. Pause the news ticker separately.",
           )}
         </p>
         <label>

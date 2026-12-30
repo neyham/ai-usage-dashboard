@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.1] - 2026-12-30
+
+### Fixed
+
+- AI News now scrolls through multiple headlines in low-power mode, even with character motion turned off. System reduced motion keeps manual navigation.
+- Select any visible headline to open its summary. The ticker pauses while you read, hover or use the pause button. The date, clock and AI News logo stay fixed.
+
 ## [0.11.0] - 2026-12-30
 
 ### Added

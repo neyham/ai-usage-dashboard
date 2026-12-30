@@ -4,7 +4,7 @@
 
 ## Install and try it
 
-Download an installer and checksum file from [GitHub Releases](https://github.com/neyham/ai-usage-dashboard/releases/latest). Linux and macOS also have install scripts attached to each release. Inspect the script before running it. Use `VERSION=0.11.0 sh install-linux.sh` or `VERSION=0.11.0 sh install-macos.sh` to pin a published version.
+Download an installer and checksum file from [GitHub Releases](https://github.com/neyham/ai-usage-dashboard/releases/latest). Linux and macOS also have install scripts attached to each release. Inspect the script before running it. Use `VERSION=0.11.1 sh install-linux.sh` or `VERSION=0.11.1 sh install-macos.sh` to pin a published version.
 
 Start with `--judge-demo` to use bundled test data. It keeps its service selection separate from your live configuration. Launch normally to use your existing logins.
 

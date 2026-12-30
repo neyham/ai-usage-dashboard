@@ -1,6 +1,6 @@
 # AI Usage Dashboard
 
-[下载安装包](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.0 更新说明](releases/v0.11.0.md) · [配置指南](setup.md) · [English](../README.md)
+[下载安装包](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.1 更新说明](releases/v0.11.1.md) · [配置指南](setup.md) · [English](../README.md)
 
 下一个任务用哪个工具？打开桌面看板就能比较剩余额度、重置时间和 API 余额。支持 Windows、macOS 和 Linux，无需注册看板账号，无遥测。
 
@@ -32,7 +32,7 @@
 
 **重置雷达**按设备时区显示公开的全员重置公告。点击黄色预告查看来源。预告时间可能变化，请以账户实际额度为准。
 
-**AI 快讯**每 15 秒轮播一条标题。点开后，随机一位 AI 娘用自己的主题色播报 RSS 摘要，避开当前主角。方向键翻篇，Esc 关闭。可在设置中停用快讯。
+**AI 快讯**在底栏连续向左滚动多条标题，省电模式下也会滚动。鼠标悬停或点击暂停键可暂停。系统开启「减少动态」时，用下一条按钮浏览。点开后，随机一位 AI 娘用自己的主题色播报 RSS 摘要，避开当前主角。方向键翻篇，Esc 关闭。可在设置中停用快讯。
 
 ## 数据与隐私
 

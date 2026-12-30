@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import { pickHost, type Card, type Labels } from "./cards";
@@ -50,7 +50,12 @@ export function News({ now, chinese, t, primary, reading, blocked, lowPowerMode,
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
   const current = stories[index];
-  const stopped = paused || reduced || lowPowerMode;
+  const [first, setFirst] = useState(0);
+  const [width, measure] = useState(0);
+  const track = useRef<HTMLDivElement>(null);
+  const slide = useRef<Animation | null>(null);
+  const stopped = blocked || reading || hover || focused || paused;
+  const moving = !reduced && stories.length > 1;
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => reduce(media.matches);
@@ -65,6 +70,7 @@ export function News({ now, chinese, t, primary, reading, blocked, lowPowerMode,
         const rows = await invoke<Story[]>("get_news", { chinese });
         if (alive && !busy.current && Array.isArray(rows)) {
           setStories(rows);
+          setFirst(0);
           go(0);
         }
       } catch {
@@ -78,11 +84,36 @@ export function News({ now, chinese, t, primary, reading, blocked, lowPowerMode,
       clearInterval(interval);
     };
   }, [chinese]);
-  useEffect(() => {
-    if (blocked || reading || hover || focused || stopped || stories.length < 2) return;
-    const timer = setTimeout(() => go((i) => (i + 1) % stories.length), 15000);
-    return () => clearTimeout(timer);
-  }, [index, blocked, reading, hover, focused, stopped, stories]);
+  // Move just one headline at a time. Recycle the leading item offscreen
+  // so even a full feed only needs a short composited strip.
+  useLayoutEffect(() => {
+    const lead = track.current?.firstElementChild;
+    if (!moving || !lead) return;
+    const resize = () => measure(lead.getBoundingClientRect().width);
+    const observer = new ResizeObserver(resize);
+    observer.observe(lead);
+    resize();
+    return () => observer.disconnect();
+  }, [moving, first, stories]);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!moving || !el || !width) return;
+    const motion = el.animate(
+      [{ transform: "translateX(0)" }, { transform: `translateX(-${width}px)` }],
+      { duration: (width * 1000) / (lowPowerMode ? 34 : 42), fill: "forwards" },
+    );
+    slide.current = motion;
+    motion.onfinish = () => setFirst((i) => (i + 1) % stories.length);
+    return () => {
+      motion.onfinish = null;
+      motion.cancel();
+      slide.current = null;
+    };
+  }, [first, moving, lowPowerMode, stories, width]);
+  useLayoutEffect(() => {
+    if (stopped) slide.current?.pause();
+    else slide.current?.play();
+  }, [stopped, first, moving, lowPowerMode, stories, width]);
   useEffect(() => {
     if (!reading) return;
     const el = dialog.current!;
@@ -92,7 +123,7 @@ export function News({ now, chinese, t, primary, reading, blocked, lowPowerMode,
   function read(on: boolean) {
     if (on) changeHost();
     busy.current = on;
-    hold(false);
+    if (!on) hold(false);
     open(on);
   }
   const turn = (offset: number) => {
@@ -100,37 +131,55 @@ export function News({ now, chinese, t, primary, reading, blocked, lowPowerMode,
     if (reading) changeHost();
     go((i) => (i + offset + stories.length) % stories.length);
   };
+  const ageText = (story: Story) => {
+    const age = Math.max(0, Math.floor((now.getTime() - Date.parse(story.at)) / 60000));
+    if (age < 1) return t("刚刚", "Now");
+    if (age < 60) return age + t(" 分钟前", "m ago");
+    return Math.floor(age / 60) + t(" 小时前", "h ago");
+  };
   const when = current && new Date(current.at);
-  const age = when && Math.max(0, Math.floor((now.getTime() - when.getTime()) / 60000));
-  const ageText =
-    age < 1
-      ? t("刚刚", "Now")
-      : age < 60
-        ? age + t(" 分钟前", "m ago")
-        : Math.floor(age / 60) + t(" 小时前", "h ago");
   return (
     <>
       <div className="wire" style={{ "--mark": primary?.color ?? "var(--gold)" } as CSSProperties}>
         {current && (
           <>
-            <button
-              className="headline"
-              aria-haspopup="dialog"
-              onClick={() => read(true)}
+            <NewsMark />
+            <div
+              className="newsWindow"
               onPointerEnter={(e) => hold(e.pointerType === "mouse")}
               onPointerLeave={() => hold(false)}
-              onFocus={(e) => focus(e.currentTarget.matches(":focus-visible"))}
+              onFocus={(e) => focus(e.target.matches(":focus-visible"))}
               onBlur={() => focus(false)}
             >
-              <NewsMark />
-              <span key={current.id} className="storyName">
-                {current.title}
-              </span>
-              <small>{ageText}</small>
-            </button>
+              <div className={moving ? "newsTrack" : "newsTrack static"} ref={track}>
+                {Array.from({ length: moving ? 9 : 1 }, (_, offset) => {
+                  const position = (first + offset) % stories.length;
+                  const story = stories[position];
+                  return (
+                    <button
+                      className="headline"
+                      key={offset}
+                      tabIndex={offset === 0 ? 0 : -1}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        go(position);
+                        read(true);
+                      }}
+                    >
+                      <small>{ageText(story)}</small>
+                      <span className="storyName">{story.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {stories.length > 1 &&
-              (reduced || lowPowerMode ? (
-                <button className="pause" aria-label={t("下一条", "Next headline")} onClick={() => turn(1)}>
+              (reduced ? (
+                <button
+                  className="pause"
+                  aria-label={t("下一条", "Next headline")}
+                  onClick={() => setFirst((i) => (i + 1) % stories.length)}
+                >
                   <ChevronRight />
                 </button>
               ) : (

@@ -1,6 +1,6 @@
 # AI Usage Dashboard
 
-[Download](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.0 release notes](docs/releases/v0.11.0.md) · [Setup guide](docs/setup.md) · [简体中文](docs/README.zh-CN.md)
+[Download](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.1 release notes](docs/releases/v0.11.1.md) · [Setup guide](docs/setup.md) · [简体中文](docs/README.zh-CN.md)
 
 See which AI tool has room for your next task. Compare usage windows, resets and API balances on a single desktop display. Runs locally on Windows, macOS and Linux. No dashboard account or telemetry.
 
@@ -30,7 +30,7 @@ See which AI tool has room for your next task. Compare usage windows, resets and
 
 **Reset Radar** shows public announcements in your time zone. Select a yellow notice for its source. Check your own quota before relying on a predicted reset.
 
-**AI News** rotates headlines every 15 seconds. Select a headline to read the RSS summary. A randomly chosen character hosts each story in her own colors. Use the arrow keys to browse and Esc to close. Turn news off in Settings.
+**AI News** scrolls multiple headlines across the bottom, even in low-power mode. Hover to hold the strip or use the pause button. With system reduced motion enabled, use the next button to browse. Select a headline to read the RSS summary. A randomly chosen character hosts each story in her own colors. Use the arrow keys to browse and Esc to close. Turn news off in Settings.
 
 ## Data and privacy
 
