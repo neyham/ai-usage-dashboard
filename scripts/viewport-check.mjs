@@ -15,7 +15,7 @@ const weekly = {
   sevenDayPercent: 61,
   fiveHourPercent: 18,
   sevenDayResetLocal: "01-01 21:15",
-  fiveHourResetLocal: "12-30 13:30",
+  fiveHourResetLocal: "12-30 11:45",
 };
 const services = {
   codex: { ...weekly, plan: "Pro", resetCreditsAvailable: 2, resetCreditsExpireLocal: "01-06 15:10" },
@@ -48,7 +48,13 @@ const services = {
     extraGroups: [{ label: "Carbon", fiveHourPercent: 23, sevenDayPercent: 55 }],
   },
   claude: { ...weekly, plan: "Pro", sevenDayPercent: 48, fiveHourPercent: 28, extraUsagePercent: 9 },
-  opencodego: { rollingPercent: 39, weeklyPercent: 53, monthlyPercent: 42, monthlyResetLocal: "01-15 11:15" },
+  opencodego: {
+    rollingPercent: 39,
+    weeklyPercent: 53,
+    weeklyResetLocal: "01-03 09:15",
+    monthlyPercent: 42,
+    monthlyResetLocal: "01-15 11:15",
+  },
   cursor: {
     plan: "Pro",
     usagePercent: 34,
@@ -186,6 +192,11 @@ try {
     await p.clock.setFixedTime(now);
     const sample = structuredClone(initial);
     sample.services.deepseek.observedDate = new Intl.DateTimeFormat("sv-SE", { timeZone: timezoneId }).format(now);
+    // The backend formats reset times in the same time zone as the local clock.
+    if (timezoneId === "America/Los_Angeles") {
+      for (const service of [sample.services.codex, sample.services.claude, sample.services.antigravity])
+        service.fiveHourResetLocal = "12-29 19:45";
+    }
     await p.addInitScript(ipc, { initial: sample, events, mode, lowPower });
     await p.goto(server.resolvedUrls.local[0]);
     await p.waitForSelector(".hero .bulletin");
@@ -246,6 +257,16 @@ try {
     );
   };
   assert.match(await p.innerText(".hero"), /61/);
+  const pace = (selector) =>
+    p.locator(selector + " .bar .pace").evaluateAll((ticks) => ticks.map((el) => el.style.left));
+  const weeklyTicks = ["64%", "50%"]; // 60h of 168h left, and 2.5h of 5h left
+  assert.deepEqual(await pace(".hero"), weeklyTicks);
+  assert.deepEqual(await pace(".side[data-provider=antigravity]"), ["64%"]);
+  assert.deepEqual(await pace(".side[data-provider=opencodego]"), ["43%"]);
+  assert.deepEqual(await pace("[data-provider=deepseek]"), []);
+  await click(".hero .pick");
+  assert.deepEqual(await pace("dialog"), weeklyTicks);
+  await esc();
   const newsX = (page) => page.locator(".headline").first().evaluate((el) => el.getBoundingClientRect().x);
   const wire = p.locator(".newsWindow");
   await shot("focus");
@@ -317,6 +338,8 @@ try {
   await esc();
   await grid();
   await shot("overview");
+  assert.deepEqual(await pace(".spread [data-provider=codex]"), ["64%"]);
+  assert.deepEqual(await pace(".spread [data-provider=grok]"), ["49%"]);
   await focus();
   await command("#gear");
   await shot("settings");
@@ -378,6 +401,8 @@ try {
     opencodego: ["7D", "5H", "Month"],
   })) {
     if ((await p.getAttribute(".hero", "data-provider")) !== k) await choose(k);
+    if (k === "opencodego") assert.deepEqual(await pace(".hero"), ["43%", "48%"]);
+    if (k === "cursor") assert.deepEqual(await pace(".hero"), []);
     if (process.env.CHECK_ALL) await shot("provider-" + k);
     const tone = palette[ids.indexOf(k)];
     assert.equal(await colorOf(".wire", "--mark"), tone);
@@ -421,6 +446,7 @@ try {
         { opencodego: "monthlyPercent", grok: "usagePercent", cursor: "apiPercent" }[k] || "fiveHourPercent"
       ] = 100;
     await emit(exhausted);
+    if (k === "codex") assert.deepEqual(await pace(".hero"), ["50%", "64%"]);
     assert.match(await p.getAttribute(".lead", "src"), /-upset/);
     if (k !== "deepseek") assert.match(await p.innerText(".hero .figure"), /100/);
     await emit(all);
@@ -486,6 +512,19 @@ try {
         const failures = await p.evaluate(() => {
           const bad = [],
             rect = (e) => e.getBoundingClientRect();
+          for (const line of document.querySelectorAll("article .bar .pace")) {
+            // The angled poster makes the bar's screen bounding box much taller than the track.
+            const bar = line.parentElement;
+            const track = rect(bar);
+            const tick = rect(line);
+            if (
+              line.offsetWidth !== 2 ||
+              line.offsetHeight !== bar.offsetHeight + 4 ||
+              tick.left < track.left - 1 ||
+              tick.right > track.right + 1
+            )
+              bad.push("misplaced pace marker");
+          }
           for (const el of document.querySelectorAll(
             "article,#clock,.headline,.pick,.figure,.score,.bulletin,.meta,.footinfo,.status,.heading h2",
           )) {
@@ -579,6 +618,7 @@ try {
   await en.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())));
   await en.screenshot({ path: join(output, "focus-en.png") });
   await en.waitForSelector("#app.still .newsTrack");
+  assert.equal(await en.locator(".hero .bar .pace").count(), 2, "Tick marks in low-power mode");
   const lowX = await newsX(en);
   await en.waitForTimeout(400);
   assert.ok((await newsX(en)) < lowX - 5, "Low power mode must still scroll news");
@@ -598,6 +638,8 @@ try {
   await en.click("#clock");
   assert.ok((await en.locator("nav").boundingBox()).x >= 0);
   await en.clock.setFixedTime(new Date("2026-12-30T08:00:01Z"));
+  await en.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await en.waitForFunction(() => document.querySelectorAll(".hero .bar .pace").length === 1);
   await en.reload();
   await en.waitForSelector(".lead");
   assert.equal(await en.locator(".bulletin").count(), 0);
@@ -612,7 +654,7 @@ try {
   assert.deepEqual(errors, []);
   if (issues.size) throw Error([...issues].join("\n"));
   console.log(
-    "Passed 98 layouts, 7 provider details, errors, refresh, settings, screensaver, motion, radar and bilingual RSS reading. " +
+    "Passed 98 layouts, 7 provider details, errors, refresh, settings, screensaver, motion, pace markers, radar and bilingual RSS reading. " +
       output,
   );
 } finally {

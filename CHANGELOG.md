@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.2] - 2026-12-30
+
+### Fixed
+
+- Restored elapsed-time markers to quota bars in Focus, the side list and Overview. The details panel uses the same marker and calculation. Markers update each minute and are omitted when the quota period or reset time is unknown.
+
 ## [0.11.1] - 2026-12-30
 
 ### Fixed

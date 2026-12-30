@@ -1,6 +1,6 @@
 # AI Usage Dashboard
 
-[Download](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.1 release notes](docs/releases/v0.11.1.md) · [Setup guide](docs/setup.md) · [简体中文](docs/README.zh-CN.md)
+[Download](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.2 release notes](docs/releases/v0.11.2.md) · [Setup guide](docs/setup.md) · [简体中文](docs/README.zh-CN.md)
 
 See which AI tool has room for your next task. Compare usage windows, resets and API balances on a single desktop display. Runs locally on Windows, macOS and Linux. No dashboard account or telemetry.
 
@@ -27,6 +27,8 @@ See which AI tool has room for your next task. Compare usage windows, resets and
 | Claude Code · orange | Weekly and five-hour windows, extra usage and plan |
 | OpenCode Go · mint | Five-hour, weekly and monthly usage |
 | Cursor | Included, Auto and API usage on supported legacy plans |
+
+**Reading the bars.** The fill shows quota used. The vertical tick shows how much of the current window has elapsed. If the fill passes the tick, you are spending faster than an even pace. A shorter fill means you have room to spare. The mark updates every minute when a reset time and window duration are available.
 
 **Reset Radar** shows public announcements in your time zone. Select a yellow notice for its source. Check your own quota before relying on a predicted reset.
 

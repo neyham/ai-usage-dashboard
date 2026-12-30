@@ -334,9 +334,20 @@ h2 {
   color: var(--gold);
 }
 .bar {
+  position: relative;
   height: min(1.35cqw, 1.25cqh);
   background: #ffffff3b;
   transform: skew(-15deg);
+}
+.bar .pace {
+  position: absolute;
+  z-index: 1;
+  inset-block: -2px;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--white);
+  box-shadow: 0 0 0 1px var(--ink);
+  pointer-events: none;
 }
 .bar i {
   display: block;
@@ -1364,13 +1375,6 @@ dialog .bar {
 }
 dialog .bar i {
   background: var(--red);
-}
-dialog .bar u {
-  position: absolute;
-  top: -2px;
-  width: 2px;
-  height: 11px;
-  background: var(--ink);
 }
 dialog .link {
   color: #ae1223;

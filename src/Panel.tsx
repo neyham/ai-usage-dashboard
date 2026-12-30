@@ -50,16 +50,21 @@ function Score({ c, small }: { c: Card; small: boolean }) {
     </span>
   );
 }
-function Bar({ v, pace }: { v?: number; pace?: number }) {
+function windowLabel(metric: Metric) {
+  return metric.label.slice(metric.label.lastIndexOf(" ") + 1);
+}
+
+function Bar({ metric, now }: { metric?: Metric; now: Date }) {
+  const pace = metric?.percent == null ? undefined : windowPacePercent(windowLabel(metric), metric.reset, now);
   return (
     <div className="bar" aria-hidden>
-      <i style={{ width: clamp(v ?? 0) + "%" }} />
-      {pace != null && <u style={{ left: pace + "%" }} />}
+      <i style={{ width: clamp(metric?.percent ?? 0) + "%" }} />
+      {pace != null && <span className="pace" style={{ left: pace + "%" }} />}
     </div>
   );
 }
 const brief = (r?: Metric) => (r ? r.label + " " + (r.value ?? pct(r.percent)) : "");
-function Lanes({ c, grid, t }: { c: Card; grid: boolean; t: Labels }) {
+function Lanes({ c, grid, t, now }: Pick<Props, "c" | "grid" | "t" | "now">) {
   const rows = c.rows;
   if (c.cash)
     return (
@@ -87,7 +92,7 @@ function Lanes({ c, grid, t }: { c: Card; grid: boolean; t: Labels }) {
             <b>{grid ? brief(rows.find((m) => m !== r)) : r === c.primary ? r.label : brief(r)}</b>
             <span>{r.reset ? (grid ? "" : t("重置 ", "Reset ")) + r.reset : r.value || ""}</span>
           </div>
-          {r.percent != null && <Bar v={r.percent} />}
+          {r.percent != null && <Bar metric={r} now={now} />}
         </div>
       ))}
     </div>
@@ -105,7 +110,7 @@ interface Props {
   open: () => void;
   onClick: () => void;
 }
-export function Panel({ c, t, grid, active, count, index, onClick, ...alert }: Props) {
+export function Panel({ c, t, grid, active, count, index, onClick, now, ...alert }: Props) {
   const i = ids.indexOf(c.p);
   const small = !grid && !active;
   const Icon = [Box, Wallet, Layers, Moon, Command, Terminal, MousePointer2][i];
@@ -154,7 +159,7 @@ export function Panel({ c, t, grid, active, count, index, onClick, ...alert }: P
             <h2 className="sidename">{c.name}</h2>
             {figure}
           </div>
-          {!c.cash && <Bar v={c.value} />}
+          {!c.cash && <Bar metric={c.primary} now={now} />}
           <div className="meta">
             <b>{label}</b>
             <span>{brief(secondary)}</span>
@@ -172,7 +177,7 @@ export function Panel({ c, t, grid, active, count, index, onClick, ...alert }: P
           <div className="readout">
             <div className="status">{label}</div>
             {figure}
-            <Lanes c={c} grid={grid} t={t} />
+            <Lanes c={c} grid={grid} t={t} now={now} />
           </div>
           {active && (
             <div className="extras">
@@ -191,7 +196,7 @@ export function Panel({ c, t, grid, active, count, index, onClick, ...alert }: P
           )}
         </>
       )}
-      <Alert {...alert} p={c.p} t={t} />
+      <Alert {...alert} now={now} p={c.p} t={t} />
     </article>
   );
 }
@@ -221,9 +226,9 @@ export function Details({
             <b>{r.label}</b>
             <strong>{r.value || pct(r.percent)}</strong>
           </div>
-          {r.percent != null && <Bar v={r.percent} pace={windowPacePercent(r.label.split(" ").pop()!, r.reset, now)} />}
+          {r.percent != null && <Bar metric={r} now={now} />}
           <small>
-            {formatResetWithCountdown(r.label.split(" ").pop()!, r.reset, now)
+            {formatResetWithCountdown(windowLabel(r), r.reset, now)
               ?.replace("RESET IN", t("距离重置", "Reset in"))
               .replace("RESET", t("重置", "Reset"))}
           </small>

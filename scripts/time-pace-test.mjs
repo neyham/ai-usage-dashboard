@@ -73,4 +73,14 @@ import {
   assert.equal(formatPrepaidUsd(5), "$0.05");
 }
 
-console.log("PASS timePace unit tests (7 suites)");
+// 8. A live marker advances with time and disappears at reset.
+{
+  const now = new Date(2026, 11, 30, 9, 15);
+  const reset = "12-30 11:45";
+  assert.equal(windowPacePercent("5H", reset, now), 50);
+  assert.equal(windowPacePercent("5H", reset, new Date(2026, 11, 30, 10, 0)), 65);
+  assert.equal(windowPacePercent("5H", reset, new Date(2026, 11, 30, 11, 45)), undefined);
+  assert.equal(windowPacePercent("5H", undefined, now), undefined);
+}
+
+console.log("PASS timePace unit tests (8 suites)");

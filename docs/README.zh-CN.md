@@ -1,6 +1,6 @@
 # AI Usage Dashboard
 
-[下载安装包](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.1 更新说明](releases/v0.11.1.md) · [配置指南](setup.md) · [English](../README.md)
+[下载安装包](https://github.com/neyham/ai-usage-dashboard/releases/latest) · [v0.11.2 更新说明](releases/v0.11.2.md) · [配置指南](setup.md) · [English](../README.md)
 
 下一个任务用哪个工具？打开桌面看板就能比较剩余额度、重置时间和 API 余额。支持 Windows、macOS 和 Linux，无需注册看板账号，无遥测。
 
@@ -29,6 +29,8 @@
 | Cursor | 兼容旧套餐的 Included、Auto 和 API 用量 |
 
 ![六项服务的总览视图](assets/dashboard-overview.png)
+
+**怎么看用量条？** 色条表示已用额度，竖线表示当前周期已经过的时间比例。色条超过竖线说明用得偏快，没到竖线说明还有余量。周期和重置时间明确时，竖线每分钟更新一次。
 
 **重置雷达**按设备时区显示公开的全员重置公告。点击黄色预告查看来源。预告时间可能变化，请以账户实际额度为准。
 
